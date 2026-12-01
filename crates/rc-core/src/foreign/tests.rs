@@ -368,12 +368,7 @@ fn daemon_inherited_account_is_not_a_victims_account() {
         home.clone()
     ));
     // A victim on B matches a default instance, which a spawned child runs on B.
-    assert!(same_account_in(
-        Some(b),
-        None,
-        inherited.clone(),
-        home.clone()
-    ));
+    assert!(same_account_in(Some(b), None, inherited, home.clone()));
     // With nothing inherited, a default instance does not match a victim on B.
     assert!(!same_account_in(Some(b), None, None, home.clone()));
     // Two defaults share ~/.claude.
