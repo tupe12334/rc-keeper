@@ -170,7 +170,7 @@ jobs:
           if-no-files-found: error
           path: |
             src-tauri/target/**/bundle/**/*.dmg
-            src-tauri/target/**/bundle/**/*.AppImage
+            src-tauri/target/**/bundle/**/rc-keeper_*.AppImage
             src-tauri/target/**/bundle/**/*.deb
             src-tauri/target/**/bundle/**/*.msi
             src-tauri/target/**/bundle/**/*-setup.exe
@@ -265,7 +265,8 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           DL="$RUNNER_TEMP/dl"
-          APPIMAGE=$(find "$DL" -name '*.AppImage' | head -n 1)
+          # The bundle dir also holds tauri's linuxdeploy tool AppImages: pick the app one.
+          APPIMAGE=$(find "$DL" -name 'rc-keeper_*.AppImage' | head -n 1)
           if [ -z "$APPIMAGE" ]; then echo "error: no .AppImage under $DL" >&2; ls -R "$DL" >&2; exit 1; fi
           sudo apt-get update
           sudo apt-get install -y xvfb libgles2 libegl1 libgl1 mesa-utils
