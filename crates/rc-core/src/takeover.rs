@@ -47,22 +47,22 @@ impl Budget {
 }
 
 /// Lists what `take_over` would stop. Stops nothing.
-pub fn preview(folder: &Path) -> Takeover {
-    scan(folder).0
+pub fn preview(folder: &Path, config_dir: Option<&Path>) -> Takeover {
+    scan(folder, config_dir).0
 }
 
-/// Stops the foreign rc processes in `folder` and their session children. Each pid is
-/// re-verified against a fresh process table right before any signal.
-pub fn take_over(folder: &Path) -> Takeover {
-    let (taken, victims) = scan(folder);
+/// Stops the foreign rc processes in `folder` that use `config_dir`, and their session children.
+/// Each pid is re-verified against a fresh process table right before any signal.
+pub fn take_over(folder: &Path, config_dir: Option<&Path>) -> Takeover {
+    let (taken, victims) = scan(folder, config_dir);
     procs::terminate(&victims, GRACE, |victim| {
         foreign::same_process(&foreign::snapshot(), victim)
     });
     taken
 }
 
-fn scan(folder: &Path) -> (Takeover, Vec<Victim>) {
-    let plan = foreign::plan(&foreign::snapshot(), folder, std::process::id());
+fn scan(folder: &Path, config_dir: Option<&Path>) -> (Takeover, Vec<Victim>) {
+    let plan = foreign::plan(&foreign::snapshot(), folder, config_dir, std::process::id());
     let taken = Takeover {
         stopped: plan.victims.iter().map(|v| v.pid).collect(),
         respawn_risk: plan.respawn_risk,

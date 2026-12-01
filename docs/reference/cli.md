@@ -148,6 +148,7 @@ Add a folder as a new instance
 * `--create-session-in-dir` — Create sessions in the instance folder. Passed as `--create-session-in-dir`. Not set by default
 * `--no-create-session-in-dir` — Do not create sessions in the instance folder. Passed as `--no-create-session-in-dir`
 * `--session-name-prefix <SESSION_NAME_PREFIX>` — Prefix for remote session names. Passed as `--remote-control-session-name-prefix`. Not set by default
+* `--claude-config-dir <DIR>` — Claude config dir for this instance, passed to claude as `CLAUDE_CONFIG_DIR`. Picks the Claude account, so one machine can serve folders with several accounts. Log in once per dir with `CLAUDE_CONFIG_DIR=<DIR> claude auth login`. Not set by default (claude's own default)
 * `--auto-trust` — Answer the folder trust prompt for this instance. On by default for `add`. Not passed to `claude`
 * `--no-auto-trust` — Do not answer the folder trust prompt. You must trust the folder yourself. Not passed to `claude`
 * `--auto-start` — Start this instance now and each time the daemon starts. On by default for `add`. Not passed to `claude`
@@ -185,6 +186,7 @@ Change an instance. Only given flags change
 * `--create-session-in-dir` — Create sessions in the instance folder. Passed as `--create-session-in-dir`. Not set by default
 * `--no-create-session-in-dir` — Do not create sessions in the instance folder. Passed as `--no-create-session-in-dir`
 * `--session-name-prefix <SESSION_NAME_PREFIX>` — Prefix for remote session names. Passed as `--remote-control-session-name-prefix`. Not set by default
+* `--claude-config-dir <DIR>` — Claude config dir for this instance, passed to claude as `CLAUDE_CONFIG_DIR`. Picks the Claude account, so one machine can serve folders with several accounts. Log in once per dir with `CLAUDE_CONFIG_DIR=<DIR> claude auth login`. Not set by default (claude's own default)
 * `--auto-trust` — Answer the folder trust prompt for this instance. On by default for `add`. Not passed to `claude`
 * `--no-auto-trust` — Do not answer the folder trust prompt. You must trust the folder yourself. Not passed to `claude`
 * `--auto-start` — Start this instance now and each time the daemon starts. On by default for `add`. Not passed to `claude`

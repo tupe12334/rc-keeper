@@ -59,6 +59,7 @@ pub fn add(folder: &Path, flags: &InstanceFlags) -> Result<()> {
         capacity: None,
         create_session_in_dir: None,
         session_name_prefix: None,
+        claude_config_dir: None,
         extra_args: vec![],
         auto_trust: true,
         auto_start: true,

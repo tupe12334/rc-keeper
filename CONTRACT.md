@@ -61,3 +61,4 @@ Only one `claude remote-control` may serve a folder. "Force boot" stops the othe
 - Preview: IPC method `preview_force_start({id})` returns the same shape and stops nothing. The UI confirm dialog uses it.
 - `forceBoot` is written to an instance file only when true, so files without it keep their bytes.
 - UI: a folder-busy card shows a "Take over" button (confirm dialog naming the PIDs it will stop); the form gets a "Force boot" switch with an info popover.
+- Accounts: an instance's `claudeConfigDir` sets `CLAUDE_CONFIG_DIR` for its rc. rc treats each config dir as its own account, so two instances may serve one folder with two accounts. A takeover matches only rc processes with the same `CLAUDE_CONFIG_DIR` (unset = claude's default).

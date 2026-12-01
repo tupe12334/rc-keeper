@@ -5,7 +5,7 @@
 .SH NAME
 rc\-keeper\-edit \- Change an instance. Only given flags change
 .SH SYNOPSIS
-\fBrc\-keeper\-edit\fR [\fB\-\-name\fR] [\fB\-\-chrome\fR] [\fB\-\-no\-chrome\fR] [\fB\-\-permission\-mode\fR] [\fB\-\-spawn\fR] [\fB\-\-capacity\fR] [\fB\-\-create\-session\-in\-dir\fR] [\fB\-\-no\-create\-session\-in\-dir\fR] [\fB\-\-session\-name\-prefix\fR] [\fB\-\-auto\-trust\fR] [\fB\-\-no\-auto\-trust\fR] [\fB\-\-auto\-start\fR] [\fB\-\-no\-auto\-start\fR] [\fB\-\-force\-boot\fR] [\fB\-\-no\-force\-boot\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fISELECTOR\fR> [\fIEXTRA_ARGS\fR] 
+\fBrc\-keeper\-edit\fR [\fB\-\-name\fR] [\fB\-\-chrome\fR] [\fB\-\-no\-chrome\fR] [\fB\-\-permission\-mode\fR] [\fB\-\-spawn\fR] [\fB\-\-capacity\fR] [\fB\-\-create\-session\-in\-dir\fR] [\fB\-\-no\-create\-session\-in\-dir\fR] [\fB\-\-session\-name\-prefix\fR] [\fB\-\-claude\-config\-dir\fR] [\fB\-\-auto\-trust\fR] [\fB\-\-no\-auto\-trust\fR] [\fB\-\-auto\-start\fR] [\fB\-\-no\-auto\-start\fR] [\fB\-\-force\-boot\fR] [\fB\-\-no\-force\-boot\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fISELECTOR\fR> [\fIEXTRA_ARGS\fR] 
 .SH DESCRIPTION
 Change an instance. Only given flags change
 .SH OPTIONS
@@ -66,6 +66,9 @@ Do not create sessions in the instance folder. Passed as `\-\-no\-create\-sessio
 .TP
 \fB\-\-session\-name\-prefix\fR \fI<SESSION_NAME_PREFIX>\fR
 Prefix for remote session names. Passed as `\-\-remote\-control\-session\-name\-prefix`. Not set by default
+.TP
+\fB\-\-claude\-config\-dir\fR \fI<DIR>\fR
+Claude config dir for this instance, passed to claude as `CLAUDE_CONFIG_DIR`. Picks the Claude account, so one machine can serve folders with several accounts. Log in once per dir with `CLAUDE_CONFIG_DIR=<DIR> claude auth login`. Not set by default (claude\*(Aqs own default)
 .TP
 \fB\-\-auto\-trust\fR
 Answer the folder trust prompt for this instance. On by default for `add`. Not passed to `claude`

@@ -212,6 +212,9 @@ pub struct InstanceFlags {
     /// Prefix for remote session names. Passed as `--remote-control-session-name-prefix`. Not set by default.
     #[arg(long)]
     pub session_name_prefix: Option<String>,
+    /// Claude config dir for this instance, passed to claude as `CLAUDE_CONFIG_DIR`. Picks the Claude account, so one machine can serve folders with several accounts. Log in once per dir with `CLAUDE_CONFIG_DIR=<DIR> claude auth login`. Not set by default (claude's own default).
+    #[arg(long, value_name = "DIR")]
+    pub claude_config_dir: Option<PathBuf>,
     /// Answer the folder trust prompt for this instance. On by default for `add`. Not passed to `claude`.
     #[arg(long, conflicts_with = "no_auto_trust")]
     pub auto_trust: bool,
@@ -267,6 +270,14 @@ impl InstanceFlags {
         }
         if let Some(v) = &self.session_name_prefix {
             cfg.session_name_prefix = Some(v.clone());
+        }
+        if let Some(v) = &self.claude_config_dir {
+            // A `~` path is stored as typed. The Manager expands it against the home dir.
+            cfg.claude_config_dir = Some(if v.starts_with("~") {
+                v.clone()
+            } else {
+                commands::selector::resolve(v)
+            });
         }
         if let Some(v) = tri(self.auto_trust, self.no_auto_trust) {
             cfg.auto_trust = v;
@@ -379,6 +390,17 @@ mod tests {
         assert!(Cli::try_parse_from(["rc-keeper", "start", "foo", "--all"]).is_err());
         assert!(Cli::try_parse_from(["rc-keeper", "start", "--all"]).is_ok());
         assert!(Cli::try_parse_from(["rc-keeper", "start"]).is_err());
+    }
+
+    #[test]
+    fn claude_config_dir_tilde_is_stored_for_the_manager_to_expand() {
+        let flags = super::InstanceFlags {
+            claude_config_dir: Some(std::path::PathBuf::from("~/x")),
+            ..Default::default()
+        };
+        let mut cfg = rc_core::InstanceConfig::default();
+        flags.apply(&mut cfg);
+        assert_eq!(cfg.claude_config_dir, Some(std::path::PathBuf::from("~/x")));
     }
 
     #[test]

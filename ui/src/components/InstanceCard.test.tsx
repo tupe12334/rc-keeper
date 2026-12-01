@@ -20,6 +20,7 @@ function view(state: InstanceView["status"]["state"]): InstanceView {
       capacity: null,
       createSessionInDir: null,
       sessionNamePrefix: null,
+      claudeConfigDir: null,
       extraArgs: [],
       autoTrust: true,
       autoStart: true,

@@ -1,10 +1,13 @@
 //! Finds the foreign `claude remote-control` processes that serve one folder (CONTRACT.md v4).
 //! Pure matching over a process table, so every rule is unit-tested with fake tables.
 use std::collections::{HashMap, hash_map::DefaultHasher};
+use std::ffi::OsString;
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 
 use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
+
+use crate::config;
 
 /// Argument that marks a remote-control session child.
 const SESSION_FLAG: &str = "--sdk-url";
@@ -22,6 +25,10 @@ pub struct ProcInfo {
     pub start: u64,
     pub cmd: Vec<String>,
     pub cwd: Option<PathBuf>,
+    /// The process's `CLAUDE_CONFIG_DIR`, which picks its Claude account. `None` = claude's default.
+    pub config_dir: Option<PathBuf>,
+    /// False when the environ could not be read. Such a process is never matched.
+    pub env_readable: bool,
 }
 
 /// A process to stop. It carries the identity seen at scan time. A kill is refused when the pid
@@ -50,6 +57,42 @@ fn fingerprint(p: &ProcInfo) -> u64 {
     hasher.finish()
 }
 
+/// True when a victim (`process`) and the instance we would start share a Claude account.
+/// A victim's None is `~/.claude`, where it really runs. An instance's None is what a spawned
+/// child gets: the daemon's inherited `CLAUDE_CONFIG_DIR`, or `~/.claude`.
+fn same_account(process: Option<&Path>, instance: Option<&Path>) -> bool {
+    let inherited = std::env::var_os("CLAUDE_CONFIG_DIR")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from);
+    same_account_in(process, instance, inherited, config::home_dir())
+}
+
+fn same_account_in(
+    process: Option<&Path>,
+    instance: Option<&Path>,
+    inherited: Option<PathBuf>,
+    home: Option<PathBuf>,
+) -> bool {
+    match (
+        account_dir(process, None, home.clone()),
+        account_dir(instance, inherited, home),
+    ) {
+        (None, None) => true,
+        (Some(a), Some(b)) => same_dir(&a, &b),
+        _ => false,
+    }
+}
+
+fn account_dir(
+    dir: Option<&Path>,
+    inherited: Option<PathBuf>,
+    home: Option<PathBuf>,
+) -> Option<PathBuf> {
+    dir.map(Path::to_path_buf)
+        .or(inherited)
+        .or_else(|| home.map(|h| h.join(".claude")))
+}
+
 /// True when `table` still holds the process that `victim` was taken from.
 pub fn same_process(table: &[ProcInfo], victim: &Victim) -> bool {
     table.iter().any(|p| {
@@ -75,7 +118,8 @@ pub fn snapshot() -> Vec<ProcInfo> {
         true,
         ProcessRefreshKind::nothing()
             .with_cmd(UpdateKind::Always)
-            .with_cwd(UpdateKind::Always),
+            .with_cwd(UpdateKind::Always)
+            .with_environ(UpdateKind::Always),
     );
     sys.processes()
         .iter()
@@ -89,14 +133,25 @@ pub fn snapshot() -> Vec<ProcInfo> {
                 .map(|arg| arg.to_string_lossy().into_owned())
                 .collect(),
             cwd: p.cwd().map(Path::to_path_buf),
+            config_dir: config_dir_from_environ(p.environ()),
+            env_readable: !p.environ().is_empty(),
         })
         .collect()
 }
 
-/// Plans a takeover of `folder` for the daemon `daemon`. Stops nothing.
-pub fn plan(table: &[ProcInfo], folder: &Path, daemon: u32) -> Plan {
+/// The `CLAUDE_CONFIG_DIR` value in a process environ, or None when it is unset.
+fn config_dir_from_environ(env: &[OsString]) -> Option<PathBuf> {
+    env.iter().find_map(|kv| {
+        let kv = kv.to_str()?;
+        kv.strip_prefix("CLAUDE_CONFIG_DIR=").map(PathBuf::from)
+    })
+}
+
+/// Plans a takeover of `folder` for the daemon `daemon`. Stops nothing. Only rc processes with
+/// the same `config_dir` (Claude account) count: another account's rc does not hold the folder.
+pub fn plan(table: &[ProcInfo], folder: &Path, config_dir: Option<&Path>, daemon: u32) -> Plan {
     let by_pid = index(table);
-    let roots = foreign_pids(table, folder, daemon);
+    let roots = foreign_pids(table, folder, config_dir, daemon);
     if roots.is_empty() {
         return Plan::default();
     }
@@ -125,13 +180,20 @@ pub fn plan(table: &[ProcInfo], folder: &Path, daemon: u32) -> Plan {
     }
 }
 
-/// Pids that run `claude remote-control` (or `rc`) in `folder`, outside the daemon's tree.
-/// A process whose cwd cannot be read is never matched.
-pub fn foreign_pids(table: &[ProcInfo], folder: &Path, daemon: u32) -> Vec<u32> {
+/// Pids that run `claude remote-control` (or `rc`) in `folder` with `config_dir`, outside the
+/// daemon's tree. A process whose cwd cannot be read is never matched.
+pub fn foreign_pids(
+    table: &[ProcInfo],
+    folder: &Path,
+    config_dir: Option<&Path>,
+    daemon: u32,
+) -> Vec<u32> {
     let by_pid = index(table);
     table
         .iter()
         .filter(|p| p.cwd.as_deref().is_some_and(|cwd| same_dir(cwd, folder)))
+        .filter(|p| p.env_readable)
+        .filter(|p| same_account(p.config_dir.as_deref(), config_dir))
         .filter(|p| is_remote_control(&p.cmd))
         .filter(|p| outside_daemon(&by_pid, p.pid, daemon))
         .map(|p| p.pid)
@@ -256,284 +318,4 @@ fn canonical(path: &Path) -> PathBuf {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn proc(pid: u32, parent: Option<u32>, cmd: &[&str], cwd: Option<&str>) -> ProcInfo {
-        ProcInfo {
-            pid,
-            parent,
-            start: 1,
-            cmd: cmd.iter().map(|s| s.to_string()).collect(),
-            cwd: cwd.map(PathBuf::from),
-        }
-    }
-
-    fn cmd(args: &[&str]) -> Vec<String> {
-        args.iter().map(|s| s.to_string()).collect()
-    }
-
-    const DAEMON: u32 = 100;
-
-    #[test]
-    fn matches_claude_binary_native_build_and_npm_entry() {
-        assert!(is_remote_control(&cmd(&["claude", "remote-control"])));
-        assert!(is_remote_control(&cmd(&["/x/bin/claude", "rc"])));
-        assert!(is_remote_control(&cmd(&[
-            "C:\\bin\\claude.exe",
-            "remote-control"
-        ])));
-        // Native install: argv[0] is the version binary under claude/versions.
-        assert!(is_remote_control(&cmd(&[
-            "/Users/u/.local/share/claude/versions/2.1.316",
-            "remote-control"
-        ])));
-        // npm install: node runs the package entry script.
-        assert!(is_remote_control(&cmd(&[
-            "node",
-            "/usr/lib/node_modules/@anthropic-ai/claude-code/cli.js",
-            "remote-control"
-        ])));
-        assert!(is_remote_control(&cmd(&[
-            "bun",
-            "/x/node_modules/@anthropic-ai/claude-code/cli.js",
-            "remote-control"
-        ])));
-    }
-
-    #[test]
-    fn rejects_other_commands() {
-        assert!(!is_remote_control(&cmd(&["claude", "--print"])));
-        assert!(!is_remote_control(&cmd(&["vim", "remote-control"])));
-        assert!(!is_remote_control(&cmd(&["vim", "/x/rc"])));
-        // A flag value named `rc` is not the subcommand.
-        assert!(!is_remote_control(&cmd(&["claude", "--name", "rc"])));
-        assert!(!is_remote_control(&cmd(&["claude"])));
-        assert!(!is_remote_control(&[]));
-        // Shells and other interpreters are not claude launchers.
-        assert!(!is_remote_control(&cmd(&[
-            "/bin/sh",
-            "/x/claude",
-            "remote-control"
-        ])));
-        assert!(!is_remote_control(&cmd(&[
-            "python3",
-            "/x/claude",
-            "remote-control"
-        ])));
-        // A node script that is not the npm package.
-        assert!(!is_remote_control(&cmd(&[
-            "node",
-            "/x/app.js",
-            "remote-control"
-        ])));
-    }
-
-    #[test]
-    fn finds_only_matching_cwd_outside_daemon_tree() {
-        let table = vec![
-            proc(DAEMON, Some(1), &["rc-keeper", "daemon"], Some("/x")),
-            proc(
-                200,
-                Some(1),
-                &["claude", "remote-control"],
-                Some("/work/app"),
-            ),
-            proc(
-                201,
-                Some(1),
-                &["claude", "remote-control"],
-                Some("/work/other"),
-            ),
-            proc(202, Some(1), &["vim", "remote-control"], Some("/work/app")),
-            // Own instance child: a descendant of the daemon.
-            proc(
-                300,
-                Some(DAEMON),
-                &["claude", "remote-control"],
-                Some("/work/app"),
-            ),
-        ];
-        assert_eq!(
-            foreign_pids(&table, Path::new("/work/app"), DAEMON),
-            vec![200]
-        );
-    }
-
-    #[test]
-    fn process_with_unreadable_cwd_is_never_matched() {
-        let table = vec![proc(200, Some(1), &["claude", "remote-control"], None)];
-        assert!(foreign_pids(&table, Path::new("/work/app"), DAEMON).is_empty());
-    }
-
-    #[test]
-    fn descendant_of_daemon_is_never_foreign_even_through_a_middle_process() {
-        let table = vec![
-            proc(DAEMON, Some(1), &["rc-keeper"], None),
-            proc(400, Some(DAEMON), &["sh"], None),
-            proc(
-                401,
-                Some(400),
-                &["claude", "remote-control"],
-                Some("/work/app"),
-            ),
-        ];
-        assert!(foreign_pids(&table, Path::new("/work/app"), DAEMON).is_empty());
-    }
-
-    #[test]
-    fn daemon_ancestor_is_never_matched() {
-        // Pid 50 runs the folder's rc and is the daemon's parent.
-        let table = vec![
-            proc(
-                50,
-                Some(1),
-                &["claude", "remote-control"],
-                Some("/work/app"),
-            ),
-            proc(DAEMON, Some(50), &["rc-keeper", "daemon"], None),
-        ];
-        assert!(foreign_pids(&table, Path::new("/work/app"), DAEMON).is_empty());
-    }
-
-    #[test]
-    fn plan_adds_direct_session_children_only() {
-        let table = vec![
-            proc(DAEMON, Some(1), &["rc-keeper"], None),
-            proc(
-                200,
-                Some(1),
-                &["claude", "remote-control"],
-                Some("/work/app"),
-            ),
-            proc(
-                210,
-                Some(200),
-                &["claude", "--sdk-url", "wss://x"],
-                Some("/work/app"),
-            ),
-            // A deeper session child is not a direct child, so it is left alone.
-            proc(211, Some(210), &["claude", "--sdk-url=wss://y"], None),
-            proc(220, Some(200), &["sleep", "5"], None),
-            // grep is not a claude program, even with the flag in its arguments.
-            proc(230, Some(200), &["grep", "--sdk-url", "log"], None),
-        ];
-        let pids: Vec<u32> = plan(&table, Path::new("/work/app"), DAEMON)
-            .victims
-            .iter()
-            .map(|v| v.pid)
-            .collect();
-        assert_eq!(pids, vec![200, 210]);
-    }
-
-    #[test]
-    fn plan_reports_respawn_risk_for_launchd_and_daemon_parents() {
-        let table = vec![
-            proc(
-                DAEMON,
-                Some(1),
-                &["/usr/local/bin/rc-keeper", "daemon"],
-                None,
-            ),
-            proc(
-                200,
-                Some(1),
-                &["claude", "remote-control"],
-                Some("/work/app"),
-            ),
-            proc(500, Some(1), &["/usr/local/bin/rc-keeper", "daemon"], None),
-            proc(
-                501,
-                Some(500),
-                &["claude", "remote-control"],
-                Some("/work/app"),
-            ),
-        ];
-        let risk = plan(&table, Path::new("/work/app"), DAEMON)
-            .respawn_risk
-            .unwrap();
-        assert!(risk.contains("(ppid 1)"), "{risk}");
-        assert!(risk.contains("rc-keeper (pid 500)"), "{risk}");
-    }
-
-    #[test]
-    fn plan_has_no_risk_under_a_shell() {
-        let table = vec![
-            proc(DAEMON, Some(1), &["rc-keeper"], None),
-            proc(300, Some(7), &["zsh"], None),
-            proc(
-                200,
-                Some(300),
-                &["claude", "remote-control"],
-                Some("/work/app"),
-            ),
-        ];
-        let plan = plan(&table, Path::new("/work/app"), DAEMON);
-        assert_eq!(plan.victims.len(), 1);
-        assert_eq!(plan.respawn_risk, None);
-    }
-
-    #[test]
-    fn reused_pid_with_new_start_time_is_not_the_victim() {
-        let before = vec![proc(
-            200,
-            Some(1),
-            &["claude", "remote-control"],
-            Some("/work/app"),
-        )];
-        let victim = plan(&before, Path::new("/work/app"), DAEMON)
-            .victims
-            .remove(0);
-        assert!(same_process(&before, &victim));
-
-        let mut reused = before;
-        reused[0].start = 2;
-        assert!(!same_process(&reused, &victim));
-    }
-
-    #[test]
-    fn same_pid_with_new_command_or_cwd_is_not_the_victim() {
-        let before = vec![proc(
-            200,
-            Some(1),
-            &["claude", "remote-control"],
-            Some("/work/app"),
-        )];
-        let victim = plan(&before, Path::new("/work/app"), DAEMON)
-            .victims
-            .remove(0);
-
-        let mut other_cmd = before.clone();
-        other_cmd[0].cmd = cmd(&["claude", "--print"]);
-        assert!(!same_process(&other_cmd, &victim));
-
-        let mut other_cwd = before;
-        other_cwd[0].cwd = Some(PathBuf::from("/work/other"));
-        assert!(!same_process(&other_cwd, &victim));
-        assert!(!same_process(&[], &victim));
-    }
-
-    #[test]
-    fn folder_compare_folds_case_only_where_names_ignore_case() {
-        assert_eq!(
-            same_dir(
-                Path::new("/nonexistent/Work/App"),
-                Path::new("/nonexistent/work/app")
-            ),
-            cfg!(any(target_os = "macos", windows))
-        );
-        assert!(same_dir(
-            Path::new("/nonexistent/a"),
-            Path::new("/nonexistent/a")
-        ));
-    }
-
-    #[test]
-    fn empty_plan_when_nothing_foreign() {
-        let table = vec![proc(DAEMON, Some(1), &["rc-keeper"], None)];
-        assert_eq!(
-            plan(&table, Path::new("/work/app"), DAEMON),
-            Plan::default()
-        );
-    }
-}
+mod tests;

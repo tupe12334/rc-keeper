@@ -129,12 +129,12 @@ fn two_edits_change_only_two_files() {
 
 #[cfg(unix)]
 #[test]
-fn tilde_folder_round_trips_on_disk() {
+fn tilde_paths_round_trip_on_disk() {
     let home = PathBuf::from(std::env::var_os("HOME").expect("HOME is set"));
     let dir = fresh_dir("tilde");
     fs::create_dir_all(dir.join("instances")).unwrap();
     // Canonical bytes as the daemon writes them. Nothing is spawned, so the folder need not exist.
-    let canonical = "{\n  \"id\": \"home-app\",\n  \"folder\": \"~/rc-test-app\",\n  \"autoStart\": false,\n  \"autoTrust\": false,\n  \"chrome\": false,\n  \"extraArgs\": []\n}\n";
+    let canonical = "{\n  \"id\": \"home-app\",\n  \"folder\": \"~/rc-test-app\",\n  \"autoStart\": false,\n  \"autoTrust\": false,\n  \"chrome\": false,\n  \"claudeConfigDir\": \"~/.claude-b\",\n  \"extraArgs\": []\n}\n";
     fs::write(dir.join("instances/home-app.json"), canonical).unwrap();
 
     let m = Manager::load(dir.clone());
@@ -144,6 +144,7 @@ fn tilde_folder_round_trips_on_disk() {
         .find(|v| v.config.id == "home-app")
         .unwrap();
     assert_eq!(view.config.folder, home.join("rc-test-app"));
+    assert_eq!(view.config.claude_config_dir, Some(home.join(".claude-b")));
     m.update(view.config).unwrap();
     assert_eq!(read(&dir, "instances/home-app.json"), canonical);
 }
@@ -419,4 +420,32 @@ fn file_closed_after_write_reloads() {
             .unwrap();
     }
     assert!(within_two_seconds(|| ids(&m).contains(&"held".to_owned())));
+}
+
+#[cfg(unix)]
+#[test]
+fn placeholder_account_dir_is_expanded_on_add() {
+    let home = PathBuf::from(std::env::var_os("HOME").expect("HOME is set"));
+    let dir = fresh_dir("account-tilde");
+    fs::create_dir_all(dir.join("instances")).unwrap();
+    let m = Manager::load(dir.clone());
+    let cfg = InstanceConfig {
+        id: "work-app".into(),
+        folder: "/tmp/work-app".into(),
+        claude_config_dir: Some("~/.claude-work".into()),
+        ..Default::default()
+    };
+    m.add(cfg).unwrap();
+    let view = m
+        .list()
+        .into_iter()
+        .find(|v| v.config.id == "work-app")
+        .unwrap();
+    assert_eq!(
+        view.config.claude_config_dir,
+        Some(home.join(".claude-work"))
+    );
+    assert!(
+        read(&dir, "instances/work-app.json").contains("\"claudeConfigDir\": \"~/.claude-work\"")
+    );
 }

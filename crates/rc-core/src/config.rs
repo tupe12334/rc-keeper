@@ -34,6 +34,8 @@ struct InstanceFile {
     capacity: Option<u32>,
     chrome: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
+    claude_config_dir: Option<PathBuf>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     create_session_in_dir: Option<bool>,
     extra_args: Vec<String>,
     /// Written only when true, so files of instances without it keep their bytes.
@@ -58,6 +60,7 @@ impl From<&InstanceConfig> for InstanceFile {
             auto_trust,
             capacity,
             chrome,
+            claude_config_dir,
             create_session_in_dir,
             extra_args,
             force_boot,
@@ -73,6 +76,7 @@ impl From<&InstanceConfig> for InstanceFile {
             auto_trust: *auto_trust,
             capacity: *capacity,
             chrome: *chrome,
+            claude_config_dir: claude_config_dir.clone(),
             create_session_in_dir: *create_session_in_dir,
             extra_args: extra_args.clone(),
             force_boot: *force_boot,
@@ -93,6 +97,7 @@ impl From<InstanceFile> for InstanceConfig {
             auto_trust: f.auto_trust,
             capacity: f.capacity,
             chrome: f.chrome,
+            claude_config_dir: f.claude_config_dir,
             create_session_in_dir: f.create_session_in_dir,
             extra_args: f.extra_args,
             force_boot: f.force_boot,
@@ -266,6 +271,7 @@ fn read_instance(path: &Path, id: &str, home: Option<&Path>) -> Result<InstanceC
         ));
     }
     cfg.folder = from_portable(&cfg.folder, home);
+    cfg.claude_config_dir = cfg.claude_config_dir.map(|d| from_portable(&d, home));
     Ok(cfg)
 }
 
@@ -280,6 +286,10 @@ pub fn save_instance(dir: &Path, cfg: &InstanceConfig, home: Option<&Path>) -> R
     }
     let mut stored = InstanceFile::from(cfg);
     stored.folder = to_portable(&cfg.folder, home);
+    stored.claude_config_dir = cfg
+        .claude_config_dir
+        .as_deref()
+        .map(|d| to_portable(d, home));
     write_if_changed(&instance_path(dir, &cfg.id), &to_json(&stored)?)
 }
 

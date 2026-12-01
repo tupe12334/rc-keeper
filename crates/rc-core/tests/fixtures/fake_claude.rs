@@ -8,6 +8,7 @@
 //!   session child's pid to `PATH.child`.
 //! - `--spawn-sdk`: start one session child (`--sdk-url`) and leave it running.
 //! - `--late-busy`: print a banner, wait 2 s, print the folder-busy notice, and exit 1.
+//! - `--envout=PATH`: write this process's `CLAUDE_CONFIG_DIR` (empty when unset) to PATH.
 //! - `--sdk-url ...`: a session child. It only idles.
 //!
 //! Otherwise it prints a session URL and idles until killed.
@@ -28,6 +29,10 @@ fn main() {
 
     if args.iter().any(|a| a == "--sdk-url") {
         idle();
+    }
+    if let Some(path) = flag("--envout=") {
+        let dir = std::env::var("CLAUDE_CONFIG_DIR").unwrap_or_default();
+        std::fs::write(path, dir).unwrap();
     }
     if let Some(path) = flag("--pidfile=") {
         let pid = std::fs::read_to_string(path).unwrap_or_default();
