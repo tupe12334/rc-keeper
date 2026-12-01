@@ -24,6 +24,8 @@ pub struct ProcInfo {
     pub cwd: Option<PathBuf>,
     /// The process's `CLAUDE_CONFIG_DIR`, which picks its Claude account. `None` = claude's default.
     pub config_dir: Option<PathBuf>,
+    /// False when the environ could not be read. Such a process is never matched.
+    pub env_readable: bool,
 }
 
 /// A process to stop. It carries the identity seen at scan time. A kill is refused when the pid
@@ -101,11 +103,11 @@ pub fn snapshot() -> Vec<ProcInfo> {
                 .map(|arg| arg.to_string_lossy().into_owned())
                 .collect(),
             cwd: p.cwd().map(Path::to_path_buf),
-            // ponytail: an unreadable environ reads as the default account.
             config_dir: p.environ().iter().find_map(|kv| {
                 let kv = kv.to_str()?;
                 kv.strip_prefix("CLAUDE_CONFIG_DIR=").map(PathBuf::from)
             }),
+            env_readable: !p.environ().is_empty(),
         })
         .collect()
 }
@@ -155,6 +157,7 @@ pub fn foreign_pids(
     table
         .iter()
         .filter(|p| p.cwd.as_deref().is_some_and(|cwd| same_dir(cwd, folder)))
+        .filter(|p| p.env_readable)
         .filter(|p| same_account(p.config_dir.as_deref(), config_dir))
         .filter(|p| is_remote_control(&p.cmd))
         .filter(|p| outside_daemon(&by_pid, p.pid, daemon))

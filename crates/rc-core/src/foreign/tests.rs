@@ -8,6 +8,7 @@ fn proc(pid: u32, parent: Option<u32>, cmd: &[&str], cwd: Option<&str>) -> ProcI
         cmd: cmd.iter().map(|s| s.to_string()).collect(),
         cwd: cwd.map(PathBuf::from),
         config_dir: None,
+        env_readable: true,
     }
 }
 
@@ -129,6 +130,20 @@ fn finds_only_matching_cwd_outside_daemon_tree() {
 #[test]
 fn process_with_unreadable_cwd_is_never_matched() {
     let table = vec![proc(200, Some(1), &["claude", "remote-control"], None)];
+    assert!(foreign_pids(&table, Path::new("/work/app"), None, DAEMON).is_empty());
+}
+
+#[test]
+fn process_with_unreadable_environ_is_never_matched() {
+    // Its account is unknown, so it could belong to another account than the default.
+    let mut unreadable = proc(
+        200,
+        Some(1),
+        &["claude", "remote-control"],
+        Some("/work/app"),
+    );
+    unreadable.env_readable = false;
+    let table = vec![unreadable];
     assert!(foreign_pids(&table, Path::new("/work/app"), None, DAEMON).is_empty());
 }
 
