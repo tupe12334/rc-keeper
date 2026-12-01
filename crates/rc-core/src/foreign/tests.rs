@@ -334,3 +334,23 @@ fn config_dir_is_read_from_environ() {
         None
     );
 }
+
+#[test]
+fn default_account_follows_inherited_config_dir_and_home() {
+    let home = Some(PathBuf::from("/home/u"));
+    let inherited = Some(PathBuf::from("/srv/claude-x"));
+    // Default instances inherit the daemon's CLAUDE_CONFIG_DIR.
+    assert_eq!(
+        account_dir(None, inherited.clone(), home.clone()),
+        inherited
+    );
+    assert_eq!(
+        account_dir(None, None, home.clone()),
+        Some(PathBuf::from("/home/u/.claude"))
+    );
+    // An explicit ~/.claude is the default account too.
+    assert_eq!(
+        account_dir(Some(Path::new("/home/u/.claude")), None, home),
+        Some(PathBuf::from("/home/u/.claude"))
+    );
+}

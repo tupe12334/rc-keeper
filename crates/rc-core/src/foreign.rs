@@ -7,6 +7,8 @@ use std::path::{Path, PathBuf};
 
 use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 
+use crate::config;
+
 /// Argument that marks a remote-control session child.
 const SESSION_FLAG: &str = "--sdk-url";
 const INIT_PID: u32 = 1;
@@ -55,13 +57,32 @@ fn fingerprint(p: &ProcInfo) -> u64 {
     hasher.finish()
 }
 
-/// Two rc processes share an account when both use claude's default dir, or the same dir.
+/// Two rc processes share an account when their effective dirs are the same dir.
 fn same_account(a: Option<&Path>, b: Option<&Path>) -> bool {
-    match (a, b) {
+    match (effective(a), effective(b)) {
         (None, None) => true,
-        (Some(a), Some(b)) => same_dir(a, b),
+        (Some(a), Some(b)) => same_dir(&a, &b),
         _ => false,
     }
+}
+
+/// The dir a `CLAUDE_CONFIG_DIR` value names. None means claude's default, which is the
+/// daemon's inherited `CLAUDE_CONFIG_DIR` (spawned children get it) or `~/.claude`.
+fn effective(dir: Option<&Path>) -> Option<PathBuf> {
+    let inherited = std::env::var_os("CLAUDE_CONFIG_DIR")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from);
+    account_dir(dir, inherited, config::home_dir())
+}
+
+fn account_dir(
+    dir: Option<&Path>,
+    inherited: Option<PathBuf>,
+    home: Option<PathBuf>,
+) -> Option<PathBuf> {
+    dir.map(Path::to_path_buf)
+        .or(inherited)
+        .or_else(|| home.map(|h| h.join(".claude")))
 }
 
 /// True when `table` still holds the process that `victim` was taken from.
