@@ -51,8 +51,8 @@ pub fn preview(folder: &Path, config_dir: Option<&Path>) -> Takeover {
     scan(folder, config_dir).0
 }
 
-/// Stops the foreign rc processes in `folder` that use `config_dir`, and their session children. Each pid is
-/// re-verified against a fresh process table right before any signal.
+/// Stops the foreign rc processes in `folder` that use `config_dir`, and their session children.
+/// Each pid is re-verified against a fresh process table right before any signal.
 pub fn take_over(folder: &Path, config_dir: Option<&Path>) -> Takeover {
     let (taken, victims) = scan(folder, config_dir);
     procs::terminate(&victims, GRACE, |victim| {
