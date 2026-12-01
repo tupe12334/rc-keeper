@@ -1,6 +1,7 @@
 //! Finds the foreign `claude remote-control` processes that serve one folder (CONTRACT.md v4).
 //! Pure matching over a process table, so every rule is unit-tested with fake tables.
 use std::collections::{HashMap, hash_map::DefaultHasher};
+use std::ffi::OsString;
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 
@@ -103,13 +104,18 @@ pub fn snapshot() -> Vec<ProcInfo> {
                 .map(|arg| arg.to_string_lossy().into_owned())
                 .collect(),
             cwd: p.cwd().map(Path::to_path_buf),
-            config_dir: p.environ().iter().find_map(|kv| {
-                let kv = kv.to_str()?;
-                kv.strip_prefix("CLAUDE_CONFIG_DIR=").map(PathBuf::from)
-            }),
+            config_dir: config_dir_from_environ(p.environ()),
             env_readable: !p.environ().is_empty(),
         })
         .collect()
+}
+
+/// The `CLAUDE_CONFIG_DIR` value in a process environ, or None when it is unset.
+fn config_dir_from_environ(env: &[OsString]) -> Option<PathBuf> {
+    env.iter().find_map(|kv| {
+        let kv = kv.to_str()?;
+        kv.strip_prefix("CLAUDE_CONFIG_DIR=").map(PathBuf::from)
+    })
 }
 
 /// Plans a takeover of `folder` for the daemon `daemon`. Stops nothing. Only rc processes with

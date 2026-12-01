@@ -317,3 +317,20 @@ fn empty_plan_when_nothing_foreign() {
         Plan::default()
     );
 }
+
+#[test]
+fn config_dir_is_read_from_environ() {
+    let env = |vars: &[&str]| vars.iter().map(OsString::from).collect::<Vec<_>>();
+    let with = env(&["PATH=/bin", "CLAUDE_CONFIG_DIR=/home/u/.claude-b"]);
+    assert_eq!(
+        config_dir_from_environ(&with),
+        Some(PathBuf::from("/home/u/.claude-b"))
+    );
+    assert_eq!(config_dir_from_environ(&env(&["PATH=/bin"])), None);
+    assert_eq!(config_dir_from_environ(&[]), None);
+    // A name that only contains the key is not the key.
+    assert_eq!(
+        config_dir_from_environ(&env(&["X_CLAUDE_CONFIG_DIR=/x"])),
+        None
+    );
+}
