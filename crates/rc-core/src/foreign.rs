@@ -57,22 +57,30 @@ fn fingerprint(p: &ProcInfo) -> u64 {
     hasher.finish()
 }
 
-/// Two rc processes share an account when their effective dirs are the same dir.
-fn same_account(a: Option<&Path>, b: Option<&Path>) -> bool {
-    match (effective(a), effective(b)) {
+/// True when a victim (`process`) and the instance we would start share a Claude account.
+/// A victim's None is `~/.claude`, where it really runs. An instance's None is what a spawned
+/// child gets: the daemon's inherited `CLAUDE_CONFIG_DIR`, or `~/.claude`.
+fn same_account(process: Option<&Path>, instance: Option<&Path>) -> bool {
+    let inherited = std::env::var_os("CLAUDE_CONFIG_DIR")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from);
+    same_account_in(process, instance, inherited, config::home_dir())
+}
+
+fn same_account_in(
+    process: Option<&Path>,
+    instance: Option<&Path>,
+    inherited: Option<PathBuf>,
+    home: Option<PathBuf>,
+) -> bool {
+    match (
+        account_dir(process, None, home.clone()),
+        account_dir(instance, inherited, home),
+    ) {
         (None, None) => true,
         (Some(a), Some(b)) => same_dir(&a, &b),
         _ => false,
     }
-}
-
-/// The dir a `CLAUDE_CONFIG_DIR` value names. None means claude's default, which is the
-/// daemon's inherited `CLAUDE_CONFIG_DIR` (spawned children get it) or `~/.claude`.
-fn effective(dir: Option<&Path>) -> Option<PathBuf> {
-    let inherited = std::env::var_os("CLAUDE_CONFIG_DIR")
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from);
-    account_dir(dir, inherited, config::home_dir())
 }
 
 fn account_dir(

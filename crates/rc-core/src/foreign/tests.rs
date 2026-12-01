@@ -354,3 +354,28 @@ fn default_account_follows_inherited_config_dir_and_home() {
         Some(PathBuf::from("/home/u/.claude"))
     );
 }
+
+#[test]
+fn daemon_inherited_account_is_not_a_victims_account() {
+    let home = Some(PathBuf::from("/home/u"));
+    let b = Path::new("/srv/claude-b");
+    let inherited = Some(PathBuf::from("/srv/claude-b"));
+    // A victim with no var runs on ~/.claude, not on the daemon's inherited B.
+    assert!(!same_account_in(
+        None,
+        Some(b),
+        inherited.clone(),
+        home.clone()
+    ));
+    // A victim on B matches a default instance, which a spawned child runs on B.
+    assert!(same_account_in(
+        Some(b),
+        None,
+        inherited.clone(),
+        home.clone()
+    ));
+    // With nothing inherited, a default instance does not match a victim on B.
+    assert!(!same_account_in(Some(b), None, None, home.clone()));
+    // Two defaults share ~/.claude.
+    assert!(same_account_in(None, None, None, home));
+}
