@@ -150,6 +150,9 @@ impl Manager {
     }
 
     fn save_new(&self, mut cfg: InstanceConfig) -> Result<String, String> {
+        cfg.claude_config_dir = cfg
+            .claude_config_dir
+            .map(|d| config::from_portable(&d, self.home()));
         let mut reg = self.reg();
         if cfg.id.is_empty() {
             let base = config::slug_of(&cfg.folder);
@@ -165,7 +168,10 @@ impl Manager {
     }
 
     /// Saves the new config. Restarts the instance if it is running.
-    pub fn update(&self, cfg: InstanceConfig) -> Result<(), String> {
+    pub fn update(&self, mut cfg: InstanceConfig) -> Result<(), String> {
+        cfg.claude_config_dir = cfg
+            .claude_config_dir
+            .map(|d| config::from_portable(&d, self.home()));
         let id = cfg.id.clone();
         let running = self.is_running(&id)?;
         {
