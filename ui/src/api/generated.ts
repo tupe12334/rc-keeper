@@ -92,6 +92,11 @@ export interface InstanceConfig {
   autoTrust: boolean;
   capacity: number | null;
   chrome: boolean;
+  /**
+   * Claude config dir for this rc, passed as `CLAUDE_CONFIG_DIR`. It picks the Claude account,
+   * so two instances can serve one folder with two accounts. `null` means claude's default.
+   */
+  claudeConfigDir: string | null;
   createSessionInDir: boolean | null;
   /**
    * Extra arguments for `claude remote-control`.

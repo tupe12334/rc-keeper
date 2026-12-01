@@ -212,6 +212,9 @@ pub struct InstanceFlags {
     /// Prefix for remote session names. Passed as `--remote-control-session-name-prefix`. Not set by default.
     #[arg(long)]
     pub session_name_prefix: Option<String>,
+    /// Claude config dir for this instance, passed to claude as `CLAUDE_CONFIG_DIR`. Picks the Claude account, so one machine can serve folders with several accounts. Log in once per dir with `CLAUDE_CONFIG_DIR=<DIR> claude auth login`. Not set by default (claude's own default).
+    #[arg(long, value_name = "DIR")]
+    pub claude_config_dir: Option<PathBuf>,
     /// Answer the folder trust prompt for this instance. On by default for `add`. Not passed to `claude`.
     #[arg(long, conflicts_with = "no_auto_trust")]
     pub auto_trust: bool,
@@ -267,6 +270,9 @@ impl InstanceFlags {
         }
         if let Some(v) = &self.session_name_prefix {
             cfg.session_name_prefix = Some(v.clone());
+        }
+        if let Some(v) = &self.claude_config_dir {
+            cfg.claude_config_dir = Some(commands::selector::resolve(v));
         }
         if let Some(v) = tri(self.auto_trust, self.no_auto_trust) {
             cfg.auto_trust = v;

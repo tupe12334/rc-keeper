@@ -69,6 +69,14 @@
           "default": false,
           "type": "boolean"
         },
+        "claudeConfigDir": {
+          "default": null,
+          "description": "Claude config dir for this rc, passed as `CLAUDE_CONFIG_DIR`. It picks the Claude account,\nso two instances can serve one folder with two accounts. `null` means claude's default.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "createSessionInDir": {
           "default": null,
           "type": [
@@ -135,6 +143,7 @@
         "folder",
         "name",
         "chrome",
+        "claudeConfigDir",
         "permissionMode",
         "spawn",
         "capacity",

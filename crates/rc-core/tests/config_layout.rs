@@ -129,12 +129,12 @@ fn two_edits_change_only_two_files() {
 
 #[cfg(unix)]
 #[test]
-fn tilde_folder_round_trips_on_disk() {
+fn tilde_paths_round_trip_on_disk() {
     let home = PathBuf::from(std::env::var_os("HOME").expect("HOME is set"));
     let dir = fresh_dir("tilde");
     fs::create_dir_all(dir.join("instances")).unwrap();
     // Canonical bytes as the daemon writes them. Nothing is spawned, so the folder need not exist.
-    let canonical = "{\n  \"id\": \"home-app\",\n  \"folder\": \"~/rc-test-app\",\n  \"autoStart\": false,\n  \"autoTrust\": false,\n  \"chrome\": false,\n  \"extraArgs\": []\n}\n";
+    let canonical = "{\n  \"id\": \"home-app\",\n  \"folder\": \"~/rc-test-app\",\n  \"autoStart\": false,\n  \"autoTrust\": false,\n  \"chrome\": false,\n  \"claudeConfigDir\": \"~/.claude-b\",\n  \"extraArgs\": []\n}\n";
     fs::write(dir.join("instances/home-app.json"), canonical).unwrap();
 
     let m = Manager::load(dir.clone());
@@ -144,6 +144,7 @@ fn tilde_folder_round_trips_on_disk() {
         .find(|v| v.config.id == "home-app")
         .unwrap();
     assert_eq!(view.config.folder, home.join("rc-test-app"));
+    assert_eq!(view.config.claude_config_dir, Some(home.join(".claude-b")));
     m.update(view.config).unwrap();
     assert_eq!(read(&dir, "instances/home-app.json"), canonical);
 }

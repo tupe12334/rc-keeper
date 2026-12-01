@@ -34,6 +34,7 @@ describe("formToConfig", () => {
       capacity: 2,
       createSessionInDir: null,
       sessionNamePrefix: null,
+      claudeConfigDir: null,
       extraArgs: ["--x", "y"],
       autoTrust: true,
       autoStart: true,

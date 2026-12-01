@@ -22,6 +22,8 @@ pub struct ProcInfo {
     pub start: u64,
     pub cmd: Vec<String>,
     pub cwd: Option<PathBuf>,
+    /// The process's `CLAUDE_CONFIG_DIR`, which picks its Claude account. `None` = claude's default.
+    pub config_dir: Option<PathBuf>,
 }
 
 /// A process to stop. It carries the identity seen at scan time. A kill is refused when the pid
@@ -50,6 +52,15 @@ fn fingerprint(p: &ProcInfo) -> u64 {
     hasher.finish()
 }
 
+/// Two rc processes share an account when both use claude's default dir, or the same dir.
+fn same_account(a: Option<&Path>, b: Option<&Path>) -> bool {
+    match (a, b) {
+        (None, None) => true,
+        (Some(a), Some(b)) => same_dir(a, b),
+        _ => false,
+    }
+}
+
 /// True when `table` still holds the process that `victim` was taken from.
 pub fn same_process(table: &[ProcInfo], victim: &Victim) -> bool {
     table.iter().any(|p| {
@@ -75,7 +86,8 @@ pub fn snapshot() -> Vec<ProcInfo> {
         true,
         ProcessRefreshKind::nothing()
             .with_cmd(UpdateKind::Always)
-            .with_cwd(UpdateKind::Always),
+            .with_cwd(UpdateKind::Always)
+            .with_environ(UpdateKind::Always),
     );
     sys.processes()
         .iter()
@@ -89,14 +101,20 @@ pub fn snapshot() -> Vec<ProcInfo> {
                 .map(|arg| arg.to_string_lossy().into_owned())
                 .collect(),
             cwd: p.cwd().map(Path::to_path_buf),
+            // ponytail: an unreadable environ reads as the default account.
+            config_dir: p.environ().iter().find_map(|kv| {
+                let kv = kv.to_str()?;
+                kv.strip_prefix("CLAUDE_CONFIG_DIR=").map(PathBuf::from)
+            }),
         })
         .collect()
 }
 
-/// Plans a takeover of `folder` for the daemon `daemon`. Stops nothing.
-pub fn plan(table: &[ProcInfo], folder: &Path, daemon: u32) -> Plan {
+/// Plans a takeover of `folder` for the daemon `daemon`. Stops nothing. Only rc processes with
+/// the same `config_dir` (Claude account) count: another account's rc does not hold the folder.
+pub fn plan(table: &[ProcInfo], folder: &Path, config_dir: Option<&Path>, daemon: u32) -> Plan {
     let by_pid = index(table);
-    let roots = foreign_pids(table, folder, daemon);
+    let roots = foreign_pids(table, folder, config_dir, daemon);
     if roots.is_empty() {
         return Plan::default();
     }
@@ -125,13 +143,19 @@ pub fn plan(table: &[ProcInfo], folder: &Path, daemon: u32) -> Plan {
     }
 }
 
-/// Pids that run `claude remote-control` (or `rc`) in `folder`, outside the daemon's tree.
-/// A process whose cwd cannot be read is never matched.
-pub fn foreign_pids(table: &[ProcInfo], folder: &Path, daemon: u32) -> Vec<u32> {
+/// Pids that run `claude remote-control` (or `rc`) in `folder` with `config_dir`, outside the
+/// daemon's tree. A process whose cwd cannot be read is never matched.
+pub fn foreign_pids(
+    table: &[ProcInfo],
+    folder: &Path,
+    config_dir: Option<&Path>,
+    daemon: u32,
+) -> Vec<u32> {
     let by_pid = index(table);
     table
         .iter()
         .filter(|p| p.cwd.as_deref().is_some_and(|cwd| same_dir(cwd, folder)))
+        .filter(|p| same_account(p.config_dir.as_deref(), config_dir))
         .filter(|p| is_remote_control(&p.cmd))
         .filter(|p| outside_daemon(&by_pid, p.pid, daemon))
         .map(|p| p.pid)
@@ -266,6 +290,7 @@ mod tests {
             start: 1,
             cmd: cmd.iter().map(|s| s.to_string()).collect(),
             cwd: cwd.map(PathBuf::from),
+            config_dir: None,
         }
     }
 
@@ -274,6 +299,30 @@ mod tests {
     }
 
     const DAEMON: u32 = 100;
+
+    #[test]
+    fn another_accounts_rc_does_not_hold_the_folder() {
+        let rc = |pid, dir: Option<&str>| ProcInfo {
+            config_dir: dir.map(PathBuf::from),
+            ..proc(
+                pid,
+                Some(1),
+                &["claude", "remote-control"],
+                Some("/work/app"),
+            )
+        };
+        let table = vec![
+            rc(200, None),
+            rc(201, Some("/home/u/.claude-b")),
+            rc(202, Some("/home/u/.claude-c")),
+        ];
+        let app = Path::new("/work/app");
+        assert_eq!(foreign_pids(&table, app, None, DAEMON), vec![200]);
+        assert_eq!(
+            foreign_pids(&table, app, Some(Path::new("/home/u/.claude-b")), DAEMON),
+            vec![201]
+        );
+    }
 
     #[test]
     fn matches_claude_binary_native_build_and_npm_entry() {
@@ -355,7 +404,7 @@ mod tests {
             ),
         ];
         assert_eq!(
-            foreign_pids(&table, Path::new("/work/app"), DAEMON),
+            foreign_pids(&table, Path::new("/work/app"), None, DAEMON),
             vec![200]
         );
     }
@@ -363,7 +412,7 @@ mod tests {
     #[test]
     fn process_with_unreadable_cwd_is_never_matched() {
         let table = vec![proc(200, Some(1), &["claude", "remote-control"], None)];
-        assert!(foreign_pids(&table, Path::new("/work/app"), DAEMON).is_empty());
+        assert!(foreign_pids(&table, Path::new("/work/app"), None, DAEMON).is_empty());
     }
 
     #[test]
@@ -378,7 +427,7 @@ mod tests {
                 Some("/work/app"),
             ),
         ];
-        assert!(foreign_pids(&table, Path::new("/work/app"), DAEMON).is_empty());
+        assert!(foreign_pids(&table, Path::new("/work/app"), None, DAEMON).is_empty());
     }
 
     #[test]
@@ -393,7 +442,7 @@ mod tests {
             ),
             proc(DAEMON, Some(50), &["rc-keeper", "daemon"], None),
         ];
-        assert!(foreign_pids(&table, Path::new("/work/app"), DAEMON).is_empty());
+        assert!(foreign_pids(&table, Path::new("/work/app"), None, DAEMON).is_empty());
     }
 
     #[test]
@@ -418,7 +467,7 @@ mod tests {
             // grep is not a claude program, even with the flag in its arguments.
             proc(230, Some(200), &["grep", "--sdk-url", "log"], None),
         ];
-        let pids: Vec<u32> = plan(&table, Path::new("/work/app"), DAEMON)
+        let pids: Vec<u32> = plan(&table, Path::new("/work/app"), None, DAEMON)
             .victims
             .iter()
             .map(|v| v.pid)
@@ -449,7 +498,7 @@ mod tests {
                 Some("/work/app"),
             ),
         ];
-        let risk = plan(&table, Path::new("/work/app"), DAEMON)
+        let risk = plan(&table, Path::new("/work/app"), None, DAEMON)
             .respawn_risk
             .unwrap();
         assert!(risk.contains("(ppid 1)"), "{risk}");
@@ -468,7 +517,7 @@ mod tests {
                 Some("/work/app"),
             ),
         ];
-        let plan = plan(&table, Path::new("/work/app"), DAEMON);
+        let plan = plan(&table, Path::new("/work/app"), None, DAEMON);
         assert_eq!(plan.victims.len(), 1);
         assert_eq!(plan.respawn_risk, None);
     }
@@ -481,7 +530,7 @@ mod tests {
             &["claude", "remote-control"],
             Some("/work/app"),
         )];
-        let victim = plan(&before, Path::new("/work/app"), DAEMON)
+        let victim = plan(&before, Path::new("/work/app"), None, DAEMON)
             .victims
             .remove(0);
         assert!(same_process(&before, &victim));
@@ -499,7 +548,7 @@ mod tests {
             &["claude", "remote-control"],
             Some("/work/app"),
         )];
-        let victim = plan(&before, Path::new("/work/app"), DAEMON)
+        let victim = plan(&before, Path::new("/work/app"), None, DAEMON)
             .victims
             .remove(0);
 
@@ -532,7 +581,7 @@ mod tests {
     fn empty_plan_when_nothing_foreign() {
         let table = vec![proc(DAEMON, Some(1), &["rc-keeper"], None)];
         assert_eq!(
-            plan(&table, Path::new("/work/app"), DAEMON),
+            plan(&table, Path::new("/work/app"), None, DAEMON),
             Plan::default()
         );
     }

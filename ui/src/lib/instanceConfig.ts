@@ -13,6 +13,7 @@ export interface InstanceForm {
   capacity: string; // "" = unset
   createSessionInDir: string; // "unset" | "on" | "off"
   sessionNamePrefix: string;
+  claudeConfigDir: string; // "" = unset
   extraArgs: string;
   autoTrust: boolean;
   autoStart: boolean;
@@ -29,6 +30,7 @@ export function emptyForm(): InstanceForm {
     capacity: "",
     createSessionInDir: "unset",
     sessionNamePrefix: "",
+    claudeConfigDir: "",
     extraArgs: "",
     autoTrust: true,
     autoStart: true,
@@ -63,6 +65,7 @@ export function formToConfig(form: InstanceForm, id: string): InstanceConfig {
     capacity: capacity === "" ? null : Number(capacity),
     createSessionInDir: form.createSessionInDir === "unset" ? null : form.createSessionInDir === "on",
     sessionNamePrefix: orNull(form.sessionNamePrefix),
+    claudeConfigDir: orNull(form.claudeConfigDir),
     extraArgs: parseExtraArgs(form.extraArgs),
     autoTrust: form.autoTrust,
     autoStart: form.autoStart,
@@ -80,6 +83,7 @@ export function configToForm(cfg: InstanceConfig): InstanceForm {
     capacity: cfg.capacity == null ? "" : String(cfg.capacity),
     createSessionInDir: cfg.createSessionInDir == null ? "unset" : cfg.createSessionInDir ? "on" : "off",
     sessionNamePrefix: cfg.sessionNamePrefix ?? "",
+    claudeConfigDir: cfg.claudeConfigDir ?? "",
     extraArgs: formatExtraArgs(cfg.extraArgs),
     autoTrust: cfg.autoTrust,
     autoStart: cfg.autoStart,

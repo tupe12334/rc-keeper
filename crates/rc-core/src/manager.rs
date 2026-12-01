@@ -274,14 +274,16 @@ impl Manager {
 
     /// Stops the other claude rc in the instance folder, then restarts the instance.
     pub fn force_start(&self, id: &str) -> Result<Takeover, String> {
-        let taken = takeover::take_over(&self.folder_of(id)?);
+        let (folder, config_dir) = self.target_of(id)?;
+        let taken = takeover::take_over(&folder, config_dir.as_deref());
         self.restart(id)?;
         Ok(taken)
     }
 
     /// Lists what `force_start` would stop. Stops nothing.
     pub fn preview_force_start(&self, id: &str) -> Result<Takeover, String> {
-        Ok(takeover::preview(&self.folder_of(id)?))
+        let (folder, config_dir) = self.target_of(id)?;
+        Ok(takeover::preview(&folder, config_dir.as_deref()))
     }
 
     /// Last 500 log lines, ANSI stripped, repeated blocks collapsed. Empty for an unknown id.
@@ -390,13 +392,14 @@ impl Manager {
         }
     }
 
-    fn folder_of(&self, id: &str) -> Result<PathBuf, String> {
+    /// The instance's folder and Claude config dir: what a takeover must match.
+    fn target_of(&self, id: &str) -> Result<(PathBuf, Option<PathBuf>), String> {
         let reg = self.reg();
         reg.config
             .instances
             .iter()
             .find(|c| c.id == id)
-            .map(|c| c.folder.clone())
+            .map(|c| (c.folder.clone(), c.claude_config_dir.clone()))
             .ok_or_else(|| unknown(id))
     }
 

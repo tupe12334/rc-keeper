@@ -19,6 +19,9 @@ pub struct InstanceConfig {
     pub folder: PathBuf,
     pub name: Option<String>,
     pub chrome: bool,
+    /// Claude config dir for this rc, passed as `CLAUDE_CONFIG_DIR`. It picks the Claude account,
+    /// so two instances can serve one folder with two accounts. `null` means claude's default.
+    pub claude_config_dir: Option<PathBuf>,
     /// One of `acceptEdits`, `auto`, `bypassPermissions`, `default`, `dontAsk`, `plan`.
     pub permission_mode: Option<String>,
     /// One of `same-dir`, `worktree`, `session`.
@@ -89,6 +92,7 @@ fn check_instance_config(v: rc_core::InstanceConfig) -> InstanceConfig {
         folder,
         name,
         chrome,
+        claude_config_dir,
         permission_mode,
         spawn,
         capacity,
@@ -104,6 +108,7 @@ fn check_instance_config(v: rc_core::InstanceConfig) -> InstanceConfig {
         folder,
         name,
         chrome,
+        claude_config_dir,
         permission_mode,
         spawn,
         capacity,
