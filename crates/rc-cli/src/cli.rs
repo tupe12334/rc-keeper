@@ -272,7 +272,12 @@ impl InstanceFlags {
             cfg.session_name_prefix = Some(v.clone());
         }
         if let Some(v) = &self.claude_config_dir {
-            cfg.claude_config_dir = Some(commands::selector::resolve(v));
+            // A `~` path is stored as typed. The Manager expands it against the home dir.
+            cfg.claude_config_dir = Some(if v.starts_with("~") {
+                v.clone()
+            } else {
+                commands::selector::resolve(v)
+            });
         }
         if let Some(v) = tri(self.auto_trust, self.no_auto_trust) {
             cfg.auto_trust = v;
@@ -385,6 +390,17 @@ mod tests {
         assert!(Cli::try_parse_from(["rc-keeper", "start", "foo", "--all"]).is_err());
         assert!(Cli::try_parse_from(["rc-keeper", "start", "--all"]).is_ok());
         assert!(Cli::try_parse_from(["rc-keeper", "start"]).is_err());
+    }
+
+    #[test]
+    fn claude_config_dir_tilde_is_stored_for_the_manager_to_expand() {
+        let flags = super::InstanceFlags {
+            claude_config_dir: Some(std::path::PathBuf::from("~/x")),
+            ..Default::default()
+        };
+        let mut cfg = rc_core::InstanceConfig::default();
+        flags.apply(&mut cfg);
+        assert_eq!(cfg.claude_config_dir, Some(std::path::PathBuf::from("~/x")));
     }
 
     #[test]
