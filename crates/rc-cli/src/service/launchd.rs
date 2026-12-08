@@ -1,57 +1,57 @@
 //! launchd agent (macOS).
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use anyhow::{bail, Context, Result};
+use serde::Serialize;
 
-use super::{exe, print_daemon_state, run_cmd, service_dir, write_file, xml_escape};
+use super::{exe, print_daemon_state, run_cmd, service_dir, write_file};
 use rc_ipc::config_dir;
 
 pub const LABEL: &str = "io.github.tupe12334.rckeeper.daemon";
 
+/// launchd agent keys. Field names map to launchd's PascalCase keys.
+#[derive(Serialize)]
+#[serde(rename_all = "PascalCase")]
+struct Agent {
+    label: &'static str,
+    program_arguments: Vec<String>,
+    environment_variables: BTreeMap<&'static str, String>,
+    run_at_load: bool,
+    keep_alive: KeepAlive,
+    standard_out_path: String,
+    standard_error_path: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "PascalCase")]
+struct KeepAlive {
+    successful_exit: bool,
+}
+
 /// Restarts only after a failed exit. A clean exit from `daemon stop` stays stopped.
 pub fn plist_text(exe: &Path, log: &Path, home: &Path) -> String {
-    let exe = xml_escape(&exe.display().to_string());
-    let log = xml_escape(&log.display().to_string());
-    let local_bin = format!("{}/.local/bin", home.display());
-    let path = std::iter::once(local_bin.as_str())
-        .chain(super::PATH_TAIL)
+    let log = log.display().to_string();
+    let path = std::iter::once(format!("{}/.local/bin", home.display()))
+        .chain(super::PATH_TAIL.map(String::from))
         .collect::<Vec<_>>()
         .join(":");
-    let path = xml_escape(&path);
-    format!(
-        r#"<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>Label</key>
-  <string>{LABEL}</string>
-  <key>ProgramArguments</key>
-  <array>
-    <string>{exe}</string>
-    <string>daemon</string>
-  </array>
-  <key>EnvironmentVariables</key>
-  <dict>
-    <key>PATH</key>
-    <string>{path}</string>
-  </dict>
-  <key>RunAtLoad</key>
-  <true/>
-  <key>KeepAlive</key>
-  <dict>
-    <key>SuccessfulExit</key>
-    <false/>
-  </dict>
-  <key>StandardOutPath</key>
-  <string>{log}</string>
-  <key>StandardErrorPath</key>
-  <string>{log}</string>
-</dict>
-</plist>
-"#
-    )
+    let agent = Agent {
+        label: LABEL,
+        program_arguments: vec![exe.display().to_string(), "daemon".into()],
+        environment_variables: BTreeMap::from([("PATH", path)]),
+        run_at_load: true,
+        keep_alive: KeepAlive {
+            successful_exit: false,
+        },
+        standard_out_path: log.clone(),
+        standard_error_path: log,
+    };
+    let mut out = Vec::new();
+    plist::to_writer_xml(&mut out, &agent).expect("plist serializes to memory");
+    String::from_utf8(out).expect("plist XML is UTF-8")
 }
 
 fn plist_path() -> Result<PathBuf> {
@@ -121,39 +121,53 @@ pub fn status() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::{plist_text, LABEL};
+    use plist::{Dictionary, Value};
     use std::path::Path;
 
-    fn text() -> String {
-        plist_text(
+    fn agent() -> Dictionary {
+        let text = plist_text(
             Path::new("/Applications/rc & keeper"),
             Path::new("/tmp/daemon.log"),
             Path::new("/Users/me"),
-        )
+        );
+        plist::from_bytes(text.as_bytes()).expect("valid plist")
+    }
+
+    fn string(v: Option<&Value>) -> Option<&str> {
+        v.and_then(Value::as_string)
     }
 
     #[test]
     fn plist_runs_daemon_at_load() {
-        let t = text();
-        assert!(t.contains(&format!("<string>{LABEL}</string>")));
-        assert!(t.contains(
-            "<string>/Applications/rc &amp; keeper</string>\n    <string>daemon</string>"
-        ));
-        assert!(t.contains("<key>RunAtLoad</key>\n  <true/>"));
-        assert!(t.contains("<string>/tmp/daemon.log</string>"));
+        let a = agent();
+        assert_eq!(string(a.get("Label")), Some(LABEL));
+        let args: Vec<_> = a["ProgramArguments"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(Value::as_string)
+            .collect();
+        assert_eq!(args, ["/Applications/rc & keeper", "daemon"]);
+        assert_eq!(a["RunAtLoad"].as_boolean(), Some(true));
+        assert_eq!(string(a.get("StandardOutPath")), Some("/tmp/daemon.log"));
+        assert_eq!(string(a.get("StandardErrorPath")), Some("/tmp/daemon.log"));
     }
 
     #[test]
     fn keepalive_restarts_only_on_failure_so_stop_sticks() {
-        let t = text();
-        assert!(t.contains("<key>KeepAlive</key>\n  <dict>\n    <key>SuccessfulExit</key>\n    <false/>\n  </dict>"));
-        assert!(!t.contains("<key>KeepAlive</key>\n  <true/>"));
+        let keep_alive = agent()["KeepAlive"].as_dictionary().unwrap().clone();
+        assert_eq!(keep_alive["SuccessfulExit"].as_boolean(), Some(false));
     }
 
     #[test]
     fn plist_sets_path_with_absolute_home_bin() {
-        let t = text();
-        assert!(t.contains(
-            "<key>PATH</key>\n    <string>/Users/me/.local/bin:/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin</string>"
-        ));
+        let env = agent()["EnvironmentVariables"]
+            .as_dictionary()
+            .unwrap()
+            .clone();
+        assert_eq!(
+            string(env.get("PATH")),
+            Some("/Users/me/.local/bin:/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin")
+        );
     }
 }
