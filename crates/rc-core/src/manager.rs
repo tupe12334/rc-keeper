@@ -150,6 +150,9 @@ impl Manager {
     }
 
     fn save_new(&self, mut cfg: InstanceConfig) -> Result<String, String> {
+        cfg.claude_config_dir = cfg
+            .claude_config_dir
+            .map(|d| config::from_portable(&d, self.home()));
         let mut reg = self.reg();
         if cfg.id.is_empty() {
             let base = config::slug_of(&cfg.folder);
@@ -165,7 +168,10 @@ impl Manager {
     }
 
     /// Saves the new config. Restarts the instance if it is running.
-    pub fn update(&self, cfg: InstanceConfig) -> Result<(), String> {
+    pub fn update(&self, mut cfg: InstanceConfig) -> Result<(), String> {
+        cfg.claude_config_dir = cfg
+            .claude_config_dir
+            .map(|d| config::from_portable(&d, self.home()));
         let id = cfg.id.clone();
         let running = self.is_running(&id)?;
         {
@@ -274,14 +280,16 @@ impl Manager {
 
     /// Stops the other claude rc in the instance folder, then restarts the instance.
     pub fn force_start(&self, id: &str) -> Result<Takeover, String> {
-        let taken = takeover::take_over(&self.folder_of(id)?);
+        let (folder, config_dir) = self.target_of(id)?;
+        let taken = takeover::take_over(&folder, config_dir.as_deref());
         self.restart(id)?;
         Ok(taken)
     }
 
     /// Lists what `force_start` would stop. Stops nothing.
     pub fn preview_force_start(&self, id: &str) -> Result<Takeover, String> {
-        Ok(takeover::preview(&self.folder_of(id)?))
+        let (folder, config_dir) = self.target_of(id)?;
+        Ok(takeover::preview(&folder, config_dir.as_deref()))
     }
 
     /// Last 500 log lines, ANSI stripped, repeated blocks collapsed. Empty for an unknown id.
@@ -390,13 +398,14 @@ impl Manager {
         }
     }
 
-    fn folder_of(&self, id: &str) -> Result<PathBuf, String> {
+    /// The instance's folder and Claude config dir: what a takeover must match.
+    fn target_of(&self, id: &str) -> Result<(PathBuf, Option<PathBuf>), String> {
         let reg = self.reg();
         reg.config
             .instances
             .iter()
             .find(|c| c.id == id)
-            .map(|c| c.folder.clone())
+            .map(|c| (c.folder.clone(), c.claude_config_dir.clone()))
             .ok_or_else(|| unknown(id))
     }
 

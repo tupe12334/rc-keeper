@@ -71,6 +71,7 @@ One folder that runs `claude remote-control`.
 | `autoTrust` | boolean | yes |  |
 | `capacity` | integer \| null | yes |  |
 | `chrome` | boolean | yes |  |
+| `claudeConfigDir` | string \| null | yes | Claude config dir for this rc, passed as `CLAUDE_CONFIG_DIR`. It picks the Claude account, so two instances can serve one folder with two accounts. `null` means claude's default. |
 | `createSessionInDir` | boolean \| null | yes |  |
 | `extraArgs` | string[] | yes | Extra arguments for `claude remote-control`. |
 | `folder` | string | yes | Folder that `claude remote-control` runs in. |

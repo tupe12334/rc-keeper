@@ -24,6 +24,7 @@ const PERMISSION_MODES = "https://code.claude.com/docs/en/permission-modes";
 const CHROME = "https://code.claude.com/docs/en/chrome";
 const WORKTREES = "https://code.claude.com/docs/en/worktrees";
 const CLI_REFERENCE = "https://code.claude.com/docs/en/cli-reference";
+const CLAUDE_ENV_VARS = "https://code.claude.com/docs/en/settings#environment-variables";
 const RC_KEEPER_CONTRACT = "https://github.com/tupe12334/rc-keeper/blob/main/CONTRACT.md";
 
 export type FieldKey =
@@ -35,6 +36,7 @@ export type FieldKey =
   | "capacity"
   | "createSessionInDir"
   | "sessionNamePrefix"
+  | "claudeConfigDir"
   | "extraArgs"
   | "autoTrust"
   | "autoStart"
@@ -106,6 +108,11 @@ export const FIELD_HELP: Record<FieldKey, FieldHelp> = {
     text: "Prefix for auto-generated session names. Unset uses your computer's hostname. It applies only when no name is set.",
     docUrl: REMOTE_CONTROL,
     cliFlag: "--remote-control-session-name-prefix",
+  },
+  claudeConfigDir: {
+    title: "Claude config dir",
+    text: "Sets the CLAUDE_CONFIG_DIR environment variable for this instance. It picks the Claude account, so one machine can serve folders with several accounts. Unset uses Claude's default.",
+    docUrl: CLAUDE_ENV_VARS,
   },
   extraArgs: {
     title: "Extra arguments",

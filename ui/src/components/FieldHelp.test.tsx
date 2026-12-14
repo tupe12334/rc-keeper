@@ -15,6 +15,7 @@ const FORM_FIELDS: FieldKey[] = [
   "capacity",
   "createSessionInDir",
   "sessionNamePrefix",
+  "claudeConfigDir",
   "extraArgs",
   "autoTrust",
   "autoStart",

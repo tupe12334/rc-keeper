@@ -12,6 +12,7 @@ const cfg = (folder: string): InstanceConfig => ({
   capacity: null,
   createSessionInDir: null,
   sessionNamePrefix: null,
+  claudeConfigDir: null,
   extraArgs: [],
   autoTrust: true,
   autoStart: false,

@@ -12,6 +12,8 @@ pub struct InstanceConfig {
     pub auto_trust: bool,
     pub capacity: Option<u32>,
     pub chrome: bool,
+    /// Claude config dir for this rc, passed as `CLAUDE_CONFIG_DIR`. Picks the account. `None` = claude's default.
+    pub claude_config_dir: Option<PathBuf>,
     pub create_session_in_dir: Option<bool>,
     pub extra_args: Vec<String>,
     /// On folder-busy, stop the other `claude remote-control` in the folder and retry.

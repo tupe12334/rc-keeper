@@ -60,7 +60,7 @@ function newStatus(id: string, state: State): InstanceStatus {
 }
 
 function seed() {
-  const base = { chrome: true, permissionMode: null, spawn: null, capacity: null, createSessionInDir: null, sessionNamePrefix: null, extraArgs: [], autoTrust: true, autoStart: true, forceBoot: false };
+  const base = { chrome: true, permissionMode: null, spawn: null, capacity: null, createSessionInDir: null, sessionNamePrefix: null, claudeConfigDir: null, extraArgs: [], autoTrust: true, autoStart: true, forceBoot: false };
   const a = { id: "demo-1", folder: "/Users/you/dev/app", name: "app", ...base };
   const b = { id: "demo-2", folder: "/Users/you/dev/site", name: null, ...base, autoStart: false };
   views.set(a.id, { config: a, status: { ...newStatus(a.id, "running"), pid: 4242, sessions: 2, uptimeSecs: 5400, restarts: 1, sessionUrls: ["https://claude.ai/code/session_demo1"] } });

@@ -98,12 +98,25 @@ fn setup(name: &str) -> Env {
 /// with no parent in this test process: its launcher exits first, so it is re-parented (unix)
 /// or left with a dead parent (Windows). Either way it is not a descendant of the test.
 fn spawn_foreign(claude: &Path, cwd: &Path, pidout: &Path, extra: &[&str]) -> u32 {
+    spawn_foreign_as(claude, cwd, pidout, extra, None)
+}
+
+/// `spawn_foreign` for the Claude account in `config_dir` (`CLAUDE_CONFIG_DIR`).
+fn spawn_foreign_as(
+    claude: &Path,
+    cwd: &Path,
+    pidout: &Path,
+    extra: &[&str],
+    config_dir: Option<&Path>,
+) -> u32 {
     let out = format!("--pidout={}", pidout.display());
     let mut args: Vec<&str> = vec![&out];
     args.extend_from_slice(extra);
     let _ = std::fs::remove_file(pidout);
     #[cfg(unix)]
-    let status = Command::new("sh")
+    let mut command = Command::new("sh");
+    #[cfg(unix)]
+    command
         .arg("-c")
         .arg(r#""$0" "$@" >/dev/null 2>&1 &"#)
         .arg(claude)
@@ -112,10 +125,11 @@ fn spawn_foreign(claude: &Path, cwd: &Path, pidout: &Path, extra: &[&str]) -> u3
         .current_dir(cwd)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status();
+        .stderr(Stdio::null());
     #[cfg(windows)]
-    let status = Command::new("cmd")
+    let mut command = Command::new("cmd");
+    #[cfg(windows)]
+    command
         .args(["/C", "start", "", "/B"])
         .arg(claude)
         .arg("remote-control")
@@ -123,9 +137,11 @@ fn spawn_foreign(claude: &Path, cwd: &Path, pidout: &Path, extra: &[&str]) -> u3
         .current_dir(cwd)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status();
-    status.unwrap();
+        .stderr(Stdio::null());
+    if let Some(dir) = config_dir {
+        command.env("CLAUDE_CONFIG_DIR", dir);
+    }
+    command.status().unwrap();
     wait_for(Duration::from_secs(10), || {
         std::fs::read_to_string(pidout).is_ok_and(|s| !s.trim().is_empty())
     });
@@ -395,4 +411,57 @@ fn windows_tasklist_liveness_sees_live_and_dead_pids() {
         "this test process must read as alive"
     );
     assert!(!alive(dead), "an exited process must read as dead");
+}
+
+#[test]
+fn takeover_matches_only_the_same_claude_account() {
+    let env = setup("takeover_account");
+    let account_b = env.folder.parent().unwrap().join("claude-b");
+    let foreign = spawn_foreign_as(
+        &env.claude,
+        &env.folder,
+        &env.pidfile,
+        &[],
+        Some(&account_b),
+    );
+    let _reap = Reap(vec![foreign]);
+    let default_account = env
+        .manager
+        .add(instance(&env, &env.folder, false, &[]))
+        .unwrap();
+    let same_account = env
+        .manager
+        .add(InstanceConfig {
+            claude_config_dir: Some(account_b),
+            ..instance(&env, &env.folder, false, &[])
+        })
+        .unwrap();
+    let preview = |id: &str| env.manager.preview_force_start(id).unwrap().stopped;
+    assert!(
+        preview(&default_account).is_empty(),
+        "another account's rc must be left alone"
+    );
+    assert_eq!(preview(&same_account), vec![foreign]);
+}
+
+#[test]
+fn instance_runs_claude_with_its_config_dir() {
+    let env = setup("config_dir_env");
+    let account_b = env.folder.parent().unwrap().join("claude-b");
+    let envout = env.folder.parent().unwrap().join("env.out");
+    let arg = format!("--envout={}", envout.display());
+    let id = env
+        .manager
+        .add(InstanceConfig {
+            claude_config_dir: Some(account_b.clone()),
+            ..instance(&env, &env.folder, false, &[&arg])
+        })
+        .unwrap();
+    env.manager.start(&id).unwrap();
+    assert!(wait_for(Duration::from_secs(10), || envout.exists()));
+    env.manager.stop(&id).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(&envout).unwrap(),
+        account_b.display().to_string()
+    );
 }

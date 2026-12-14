@@ -221,6 +221,21 @@ export function InstanceForm({ initial, onClose }: Props) {
 
           <div className="grid gap-1.5">
             <div className="flex items-center gap-1.5">
+              <label htmlFor="f-claude-config-dir" className={label}>
+                Claude config dir
+              </label>
+              <FieldHelp field="claudeConfigDir" />
+            </div>
+            <Input
+              id="f-claude-config-dir"
+              value={form.claudeConfigDir}
+              onChange={(e) => set("claudeConfigDir", e.target.value)}
+              placeholder="~/.claude-work"
+            />
+          </div>
+
+          <div className="grid gap-1.5">
+            <div className="flex items-center gap-1.5">
               <label htmlFor="f-args" className={label}>
                 Extra arguments
               </label>

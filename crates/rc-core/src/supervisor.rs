@@ -100,7 +100,8 @@ pub fn run(shared: Arc<Shared>, job: Job) {
                     ));
                     return;
                 }
-                let taken = takeover::take_over(&job.cfg.folder);
+                let taken =
+                    takeover::take_over(&job.cfg.folder, job.cfg.claude_config_dir.as_deref());
                 if let Some(risk) = taken.respawn_risk {
                     eprintln!(
                         "rc-core: {} may respawn a stopped rc: {risk}",
@@ -165,6 +166,9 @@ fn run_once(shared: &Shared, job: &Job) -> Outcome {
     let mut cmd = CommandBuilder::new(&job.bin);
     cmd.args(build_args(&job.cfg));
     cmd.cwd(&job.cfg.folder);
+    if let Some(dir) = &job.cfg.claude_config_dir {
+        cmd.env("CLAUDE_CONFIG_DIR", dir);
+    }
     let mut child = match pty.slave.spawn_command(cmd) {
         Ok(child) => child,
         Err(e) => return fail(shared, format!("spawn: {e}")),
