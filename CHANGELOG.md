@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/tupe12334/rc-keeper/compare/v0.3.1...v0.4.0) (2026-12-14)
+
+
+### Features
+
+* run instances under several Claude accounts ([#69](https://github.com/tupe12334/rc-keeper/issues/69)) ([a395599](https://github.com/tupe12334/rc-keeper/commit/a3955999097db85de59917071d635e62e832bfe4))
+
 ## [0.3.1](https://github.com/tupe12334/rc-keeper/compare/v0.3.0...v0.3.1) (2026-11-06)
 
 
