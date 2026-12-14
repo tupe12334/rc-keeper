@@ -139,11 +139,13 @@ pub fn snapshot() -> Vec<ProcInfo> {
         .collect()
 }
 
-/// The `CLAUDE_CONFIG_DIR` value in a process environ, or None when it is unset.
+/// The `CLAUDE_CONFIG_DIR` value in a process environ, or None when it is unset or empty.
 fn config_dir_from_environ(env: &[OsString]) -> Option<PathBuf> {
     env.iter().find_map(|kv| {
         let kv = kv.to_str()?;
-        kv.strip_prefix("CLAUDE_CONFIG_DIR=").map(PathBuf::from)
+        kv.strip_prefix("CLAUDE_CONFIG_DIR=")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
     })
 }
 
@@ -157,7 +159,7 @@ pub fn plan(table: &[ProcInfo], folder: &Path, config_dir: Option<&Path>, daemon
     }
     let mut victims: Vec<Victim> = Vec::new();
     for root in &roots {
-        let session = session_children(table, *root);
+        let session = session_children(table, *root, config_dir);
         for pid in std::iter::once(*root).chain(session) {
             // Never stop anything in the daemon's tree, or an ancestor of the daemon.
             let Some(process) = by_pid.get(&pid) else {
@@ -200,10 +202,26 @@ pub fn foreign_pids(
         .collect()
 }
 
-/// True when both paths name one directory. Case-folded on macOS and Windows, where folder
-/// names ignore case. Symlinks resolve through `canonicalize` on both sides.
+/// True when both paths name one directory. Symlinks resolve through `canonicalize` on both
+/// sides. Unix compares device and inode, so two case-only twins on a case-sensitive volume
+/// stay apart. Windows folds case, where folder names ignore it.
 pub fn same_dir(a: &Path, b: &Path) -> bool {
-    fold(&canonical(a)) == fold(&canonical(b))
+    let (a, b) = (canonical(a), canonical(b));
+    a == b || same_dir_entry(&a, &b)
+}
+
+#[cfg(unix)]
+fn same_dir_entry(a: &Path, b: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    match (std::fs::metadata(a), std::fs::metadata(b)) {
+        (Ok(x), Ok(y)) => x.dev() == y.dev() && x.ino() == y.ino(),
+        _ => false,
+    }
+}
+
+#[cfg(not(unix))]
+fn same_dir_entry(a: &Path, b: &Path) -> bool {
+    a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase()
 }
 
 /// True when the command line runs `claude remote-control` or `claude rc`.
@@ -243,11 +261,13 @@ fn norm(arg: &str) -> String {
     arg.replace('\\', "/")
 }
 
-/// The direct children of `root` that are claude session processes (`--sdk-url`).
-fn session_children(table: &[ProcInfo], root: u32) -> Vec<u32> {
+/// The direct children of `root` that are claude session processes (`--sdk-url`) of the same
+/// account. A child with an unreadable environ is not matched, as its root would not be.
+fn session_children(table: &[ProcInfo], root: u32, config_dir: Option<&Path>) -> Vec<u32> {
     table
         .iter()
         .filter(|p| p.parent == Some(root))
+        .filter(|p| p.env_readable && same_account(p.config_dir.as_deref(), config_dir))
         .filter(|p| claude_index(&p.cmd).is_some())
         .filter(|p| {
             p.cmd
@@ -302,15 +322,6 @@ fn respawn_risk(by_pid: &HashMap<u32, &ProcInfo>, pid: u32) -> Option<String> {
         return Some(format!("systemd (pid {parent})"));
     }
     None
-}
-
-fn fold(path: &Path) -> String {
-    let text = path.to_string_lossy();
-    if cfg!(any(target_os = "macos", windows)) {
-        text.to_lowercase()
-    } else {
-        text.into_owned()
-    }
 }
 
 fn canonical(path: &Path) -> PathBuf {

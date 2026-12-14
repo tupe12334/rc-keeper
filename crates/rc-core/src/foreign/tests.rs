@@ -301,7 +301,7 @@ fn folder_compare_folds_case_only_where_names_ignore_case() {
             Path::new("/nonexistent/Work/App"),
             Path::new("/nonexistent/work/app")
         ),
-        cfg!(any(target_os = "macos", windows))
+        cfg!(windows)
     );
     assert!(same_dir(
         Path::new("/nonexistent/a"),
@@ -373,4 +373,48 @@ fn daemon_inherited_account_is_not_a_victims_account() {
     assert!(!same_account_in(Some(b), None, None, home.clone()));
     // Two defaults share ~/.claude.
     assert!(same_account_in(None, None, None, home));
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn case_twin_dirs_are_not_the_same_folder() {
+    let base = std::env::temp_dir().join(format!("rc-case-{}", std::process::id()));
+    let upper = base.join("Acct");
+    let lower = base.join("acct");
+    std::fs::create_dir_all(&upper).unwrap();
+    std::fs::create_dir_all(&lower).unwrap();
+    assert!(!same_dir(&upper, &lower));
+    assert!(same_dir(&upper, &upper));
+    std::fs::remove_dir_all(&base).unwrap();
+}
+
+#[test]
+fn takeover_skips_session_child_of_another_account() {
+    let folder = "/work/app";
+    let mut root = proc(10, Some(1), &["claude", "remote-control"], Some(folder));
+    root.config_dir = Some(PathBuf::from("/acct/a"));
+    let mut child = proc(
+        11,
+        Some(10),
+        &["claude", "--sdk-url", "wss://x"],
+        Some(folder),
+    );
+    child.config_dir = Some(PathBuf::from("/acct/b"));
+    let table = vec![proc(DAEMON, Some(1), &["rc-keeper"], None), root, child];
+    let plan = plan(
+        &table,
+        Path::new(folder),
+        Some(Path::new("/acct/a")),
+        DAEMON,
+    );
+    assert_eq!(
+        plan.victims.iter().map(|v| v.pid).collect::<Vec<_>>(),
+        vec![10]
+    );
+}
+
+#[test]
+fn empty_config_dir_env_counts_as_unset() {
+    let env = vec![OsString::from("CLAUDE_CONFIG_DIR=")];
+    assert_eq!(config_dir_from_environ(&env), None);
 }
