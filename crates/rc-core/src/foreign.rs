@@ -41,7 +41,7 @@ pub struct Victim {
 }
 
 impl Victim {
-    fn of(p: &ProcInfo) -> Victim {
+    pub(crate) fn of(p: &ProcInfo) -> Victim {
         Victim {
             pid: p.pid,
             start: p.start,
