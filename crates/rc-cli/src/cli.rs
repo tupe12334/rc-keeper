@@ -248,10 +248,15 @@ fn tri(on: bool, off: bool) -> Option<bool> {
     }
 }
 
+/// An empty value clears the setting, so `--name ""` removes the name.
+fn non_empty(v: &str) -> Option<String> {
+    (!v.is_empty()).then(|| v.to_owned())
+}
+
 impl InstanceFlags {
     pub fn apply(&self, cfg: &mut InstanceConfig) {
         if let Some(v) = &self.name {
-            cfg.name = Some(v.clone());
+            cfg.name = non_empty(v);
         }
         if let Some(v) = tri(self.chrome, self.no_chrome) {
             cfg.chrome = v;
@@ -269,7 +274,7 @@ impl InstanceFlags {
             cfg.create_session_in_dir = Some(v);
         }
         if let Some(v) = &self.session_name_prefix {
-            cfg.session_name_prefix = Some(v.clone());
+            cfg.session_name_prefix = non_empty(v);
         }
         if let Some(v) = &self.claude_config_dir {
             // A `~` path is stored as typed. The Manager expands it against the home dir.
@@ -382,8 +387,33 @@ fn dispatch(command: Command) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::Cli;
+    use super::{Cli, Command, InstanceConfig};
     use clap::Parser;
+
+    #[test]
+    fn empty_string_flag_clears_the_value() {
+        let cli = Cli::try_parse_from([
+            "rc-keeper",
+            "edit",
+            "foo",
+            "--name",
+            "",
+            "--session-name-prefix",
+            "",
+        ])
+        .unwrap();
+        let Command::Edit { flags, .. } = cli.command else {
+            panic!("not an edit command");
+        };
+        let mut cfg = InstanceConfig {
+            name: Some("old".into()),
+            session_name_prefix: Some("rc".into()),
+            ..Default::default()
+        };
+        flags.apply(&mut cfg);
+        assert_eq!(cfg.name, None);
+        assert_eq!(cfg.session_name_prefix, None);
+    }
 
     #[test]
     fn target_selector_and_all_are_exclusive() {

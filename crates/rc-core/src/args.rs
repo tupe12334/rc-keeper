@@ -3,7 +3,8 @@ use crate::model::InstanceConfig;
 
 pub fn build_args(cfg: &InstanceConfig) -> Vec<String> {
     let mut args = vec!["remote-control".to_owned()];
-    if let Some(name) = &cfg.name {
+    // An empty value would make the next flag its argument, so it is skipped.
+    if let Some(name) = cfg.name.as_ref().filter(|v| !v.is_empty()) {
         args.extend(["--name".to_owned(), name.clone()]);
     }
     args.push(
@@ -14,10 +15,10 @@ pub fn build_args(cfg: &InstanceConfig) -> Vec<String> {
         }
         .to_owned(),
     );
-    if let Some(mode) = &cfg.permission_mode {
+    if let Some(mode) = cfg.permission_mode.as_ref().filter(|v| !v.is_empty()) {
         args.extend(["--permission-mode".to_owned(), mode.clone()]);
     }
-    if let Some(spawn) = &cfg.spawn {
+    if let Some(spawn) = cfg.spawn.as_ref().filter(|v| !v.is_empty()) {
         args.extend(["--spawn".to_owned(), spawn.clone()]);
     }
     if let Some(capacity) = cfg.capacity {
@@ -28,7 +29,7 @@ pub fn build_args(cfg: &InstanceConfig) -> Vec<String> {
         Some(false) => args.push("--no-create-session-in-dir".to_owned()),
         None => {}
     }
-    if let Some(prefix) = &cfg.session_name_prefix {
+    if let Some(prefix) = cfg.session_name_prefix.as_ref().filter(|v| !v.is_empty()) {
         args.extend([
             "--remote-control-session-name-prefix".to_owned(),
             prefix.clone(),
@@ -80,6 +81,19 @@ mod tests {
                 "--verbose",
             ]
         );
+    }
+
+    #[test]
+    fn empty_string_options_are_not_passed() {
+        let cfg = InstanceConfig {
+            name: Some(String::new()),
+            chrome: true,
+            permission_mode: Some(String::new()),
+            spawn: Some(String::new()),
+            session_name_prefix: Some(String::new()),
+            ..Default::default()
+        };
+        assert_eq!(build_args(&cfg), ["remote-control", "--chrome"]);
     }
 
     #[test]
