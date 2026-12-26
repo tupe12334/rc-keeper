@@ -1,7 +1,8 @@
 //! Takes a folder away from a foreign `claude remote-control` (CONTRACT.md v4). Scans with
 //! `foreign`, then stops the victims with `procs::terminate`.
 use std::collections::VecDeque;
-use std::path::Path;
+use std::ffi::OsStr;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use crate::foreign::{self, Victim};
@@ -62,7 +63,14 @@ pub fn take_over(folder: &Path, config_dir: Option<&Path>) -> Takeover {
 }
 
 fn scan(folder: &Path, config_dir: Option<&Path>) -> (Takeover, Vec<Victim>) {
-    let plan = foreign::plan(&foreign::snapshot(), folder, config_dir, std::process::id());
+    let inherited = std::env::var_os("CLAUDE_CONFIG_DIR");
+    let account = instance_account(config_dir, inherited.as_deref());
+    let plan = foreign::plan(
+        &foreign::snapshot(),
+        folder,
+        account.as_deref(),
+        std::process::id(),
+    );
     let taken = Takeover {
         stopped: plan.victims.iter().map(|v| v.pid).collect(),
         respawn_risk: plan.respawn_risk,
@@ -70,9 +78,33 @@ fn scan(folder: &Path, config_dir: Option<&Path>) -> (Takeover, Vec<Victim>) {
     (taken, plan.victims)
 }
 
+/// The Claude account a takeover serves: the instance's `config_dir`, else the daemon's
+/// inherited `CLAUDE_CONFIG_DIR` when it is set and not empty. None is `~/.claude`.
+fn instance_account(config_dir: Option<&Path>, inherited: Option<&OsStr>) -> Option<PathBuf> {
+    config_dir
+        .map(Path::to_path_buf)
+        .or_else(|| inherited.filter(|v| !v.is_empty()).map(PathBuf::from))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn instance_account_prefers_the_instance_then_the_inherited_dir() {
+        let inherited = OsStr::new("/inherited");
+        let explicit = Path::new("/explicit");
+        assert_eq!(
+            instance_account(Some(explicit), Some(inherited)),
+            Some(PathBuf::from("/explicit"))
+        );
+        assert_eq!(
+            instance_account(None, Some(inherited)),
+            Some(PathBuf::from("/inherited"))
+        );
+        assert_eq!(instance_account(None, Some(OsStr::new(""))), None);
+        assert_eq!(instance_account(None, None), None);
+    }
 
     #[test]
     fn respawn_loop_stops_after_the_limit() {

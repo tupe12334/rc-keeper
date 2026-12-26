@@ -58,13 +58,9 @@ fn fingerprint(p: &ProcInfo) -> u64 {
 }
 
 /// True when a victim (`process`) and the instance we would start share a Claude account.
-/// A victim's None is `~/.claude`, where it really runs. An instance's None is what a spawned
-/// child gets: the daemon's inherited `CLAUDE_CONFIG_DIR`, or `~/.claude`.
+/// None on either side is `~/.claude`. The caller resolves an instance's inherited dir first.
 fn same_account(process: Option<&Path>, instance: Option<&Path>) -> bool {
-    let inherited = std::env::var_os("CLAUDE_CONFIG_DIR")
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from);
-    same_account_in(process, instance, inherited, config::home_dir())
+    same_account_in(process, instance, None, config::home_dir())
 }
 
 fn same_account_in(
@@ -151,6 +147,7 @@ fn config_dir_from_environ(env: &[OsString]) -> Option<PathBuf> {
 
 /// Plans a takeover of `folder` for the daemon `daemon`. Stops nothing. Only rc processes with
 /// the same `config_dir` (Claude account) count: another account's rc does not hold the folder.
+/// A `config_dir` of None is `~/.claude`; the caller resolves the daemon's inherited value.
 pub fn plan(table: &[ProcInfo], folder: &Path, config_dir: Option<&Path>, daemon: u32) -> Plan {
     let by_pid = index(table);
     let roots = foreign_pids(table, folder, config_dir, daemon);
@@ -183,7 +180,8 @@ pub fn plan(table: &[ProcInfo], folder: &Path, config_dir: Option<&Path>, daemon
 }
 
 /// Pids that run `claude remote-control` (or `rc`) in `folder` with `config_dir`, outside the
-/// daemon's tree. A process whose cwd cannot be read is never matched.
+/// daemon's tree. A `config_dir` of None is `~/.claude`. A process whose cwd cannot be read is
+/// never matched.
 pub fn foreign_pids(
     table: &[ProcInfo],
     folder: &Path,
