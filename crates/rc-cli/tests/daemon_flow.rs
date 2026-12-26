@@ -77,12 +77,16 @@ fn pgid(pid: u64) -> u64 {
     String::from_utf8_lossy(&out.stdout).trim().parse().unwrap()
 }
 
-fn send_signal(sig: &str, target: &str) {
-    let status = std::process::Command::new("kill")
-        .args(["-s", sig, "--", target])
-        .status()
-        .unwrap();
-    assert!(status.success(), "kill -s {sig} {target} failed");
+/// Sends `sig` to `target`. A negative target signals the process group.
+fn send_signal(sig: libc::c_int, target: libc::pid_t) {
+    // SAFETY: kill only sends a signal to the given pid or group.
+    let rc = unsafe { libc::kill(target, sig) };
+    assert_eq!(
+        rc,
+        0,
+        "kill({target}, {sig}) failed: {}",
+        std::io::Error::last_os_error()
+    );
 }
 
 fn status_views(root: &Path) -> Value {
@@ -269,8 +273,8 @@ fn daemon_started_from_shell_survives_hangup() {
     assert_eq!(pgid(pid), pid, "daemon must lead its own session (setsid)");
 
     eprintln!("step: hang up the shell group, then the daemon directly");
-    send_signal("HUP", &format!("-{shell_pid}"));
-    send_signal("HUP", &pid.to_string());
+    send_signal(libc::SIGHUP, -(shell_pid as libc::pid_t));
+    send_signal(libc::SIGHUP, pid as libc::pid_t);
     thread::sleep(Duration::from_millis(500));
     rk(&root).args(["daemon", "status"]).assert().success();
 

@@ -235,12 +235,12 @@ fn force_start_stops_the_foreign_rc_and_its_sdk_child() {
         "sdk child not listed: {taken:?}"
     );
     if cfg!(unix) {
-        // Re-parented to init, so the risk names it.
+        // Re-parented to init, or to a systemd user manager (a subreaper) that names itself.
         assert!(
             taken
                 .respawn_risk
                 .as_deref()
-                .is_some_and(|r| r.contains("(ppid 1)")),
+                .is_some_and(|r| r.contains("(ppid 1)") || r.contains("systemd (pid ")),
             "{taken:?}"
         );
     }
