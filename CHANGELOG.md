@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.1](https://github.com/tupe12334/rc-keeper/compare/v0.4.0...v0.4.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* **test:** make the cargo test gate pass on any host and Claude account ([#84](https://github.com/tupe12334/rc-keeper/issues/84)) ([628f3e2](https://github.com/tupe12334/rc-keeper/commit/628f3e2d725c87a455f27ba5acacee829b96b41a))
+
 ## [0.4.0](https://github.com/tupe12334/rc-keeper/compare/v0.3.1...v0.4.0) (2026-12-14)
 
 
