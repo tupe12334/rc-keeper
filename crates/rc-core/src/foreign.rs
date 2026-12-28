@@ -2,6 +2,7 @@
 //! Pure matching over a process table, so every rule is unit-tested with fake tables.
 use std::collections::{HashMap, hash_map::DefaultHasher};
 use std::ffi::OsString;
+use std::fmt;
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 
@@ -104,11 +105,21 @@ pub struct Plan {
     pub respawn_risk: Option<String>,
 }
 
+/// The process table could not be read, so nobody knows whether a foreign rc holds the folder.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScanError(pub(crate) String);
+
+impl fmt::Display for ScanError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "cannot read the process table: {}", self.0)
+    }
+}
+
+impl std::error::Error for ScanError {}
+
 /// Reads the whole process table, with command lines, working dirs and start times.
-pub fn snapshot() -> Vec<ProcInfo> {
-    let Ok(mut sys) = System::new() else {
-        return Vec::new();
-    };
+pub fn snapshot() -> Result<Vec<ProcInfo>, ScanError> {
+    let mut sys = System::new().map_err(|e| ScanError(e.to_string()))?;
     sys.refresh_processes_specifics(
         ProcessesToUpdate::All,
         true,
@@ -117,7 +128,8 @@ pub fn snapshot() -> Vec<ProcInfo> {
             .with_cwd(UpdateKind::Always)
             .with_environ(UpdateKind::Always),
     );
-    sys.processes()
+    let table = sys
+        .processes()
         .iter()
         .map(|(pid, p)| ProcInfo {
             pid: pid.as_u32(),
@@ -132,7 +144,8 @@ pub fn snapshot() -> Vec<ProcInfo> {
             config_dir: config_dir_from_environ(p.environ()),
             env_readable: !p.environ().is_empty(),
         })
-        .collect()
+        .collect();
+    Ok(table)
 }
 
 /// The `CLAUDE_CONFIG_DIR` value in a process environ, or None when it is unset or empty.

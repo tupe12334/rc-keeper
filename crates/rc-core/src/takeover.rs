@@ -5,7 +5,7 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use crate::foreign::{self, Victim};
+use crate::foreign::{self, ProcInfo, ScanError, Victim};
 use crate::procs;
 
 /// How long a foreign process gets to exit after SIGTERM before SIGKILL.
@@ -45,37 +45,54 @@ impl Budget {
         self.taken.push_back(now);
         true
     }
+
+    /// Gives back the last takeover that `allow` recorded, because it could not run.
+    pub fn refund(&mut self) {
+        self.taken.pop_back();
+    }
 }
 
 /// Lists what `take_over` would stop. Stops nothing.
-pub fn preview(folder: &Path, config_dir: Option<&Path>) -> Takeover {
-    scan(folder, config_dir).0
+pub fn preview(folder: &Path, config_dir: Option<&Path>) -> Result<Takeover, ScanError> {
+    Ok(scan(foreign::snapshot(), folder, config_dir)?.0)
 }
 
 /// Stops the foreign rc processes in `folder` that use `config_dir`, and their session children.
 /// Each pid is re-verified against a fresh process table right before any signal.
-pub fn take_over(folder: &Path, config_dir: Option<&Path>) -> Takeover {
-    let (taken, victims) = scan(folder, config_dir);
+pub fn take_over(folder: &Path, config_dir: Option<&Path>) -> Result<Takeover, ScanError> {
+    let (taken, victims) = scan(foreign::snapshot(), folder, config_dir)?;
     procs::terminate(&victims, GRACE, |victim| {
-        foreign::same_process(&foreign::snapshot(), victim)
+        still_same(foreign::snapshot(), victim)
     });
-    taken
+    Ok(taken)
 }
 
-fn scan(folder: &Path, config_dir: Option<&Path>) -> (Takeover, Vec<Victim>) {
+/// A failed re-check counts as "not the same process": a pid that is not verified gets no signal.
+fn still_same(table: Result<Vec<ProcInfo>, ScanError>, victim: &Victim) -> bool {
+    match table {
+        Ok(table) => foreign::same_process(&table, victim),
+        Err(e) => {
+            eprintln!("rc-core: pid {} was not signalled: {e}", victim.pid);
+            false
+        }
+    }
+}
+
+/// The one place where a failed process scan reaches `preview` and `take_over`.
+fn scan(
+    table: Result<Vec<ProcInfo>, ScanError>,
+    folder: &Path,
+    config_dir: Option<&Path>,
+) -> Result<(Takeover, Vec<Victim>), ScanError> {
+    let table = table?;
     let inherited = std::env::var_os("CLAUDE_CONFIG_DIR");
     let account = instance_account(config_dir, inherited.as_deref());
-    let plan = foreign::plan(
-        &foreign::snapshot(),
-        folder,
-        account.as_deref(),
-        std::process::id(),
-    );
+    let plan = foreign::plan(&table, folder, account.as_deref(), std::process::id());
     let taken = Takeover {
         stopped: plan.victims.iter().map(|v| v.pid).collect(),
         respawn_risk: plan.respawn_risk,
     };
-    (taken, plan.victims)
+    Ok((taken, plan.victims))
 }
 
 /// The Claude account a takeover serves: the instance's `config_dir`, else the daemon's
@@ -104,6 +121,26 @@ mod tests {
         );
         assert_eq!(instance_account(None, Some(OsStr::new(""))), None);
         assert_eq!(instance_account(None, None), None);
+    }
+
+    #[test]
+    fn a_failed_scan_is_an_error_and_not_an_empty_takeover() {
+        let failed = || Err(ScanError("denied".into()));
+        let error = scan(failed(), Path::new("/repo"), None).unwrap_err();
+        assert_eq!(error.to_string(), "cannot read the process table: denied");
+        // A table that was read and holds no foreign rc stays a success.
+        let (taken, victims) = scan(Ok(Vec::new()), Path::new("/repo"), None).unwrap();
+        assert_eq!((taken, victims), (Takeover::default(), Vec::new()));
+    }
+
+    #[test]
+    fn a_refunded_takeover_does_not_count() {
+        let mut budget = Budget::default();
+        let now = Instant::now();
+        for _ in 0..=MAX_TAKEOVERS {
+            assert!(budget.allow(now));
+            budget.refund();
+        }
     }
 
     #[test]
