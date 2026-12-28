@@ -281,7 +281,8 @@ impl Manager {
     /// Stops the other claude rc in the instance folder, then restarts the instance.
     pub fn force_start(&self, id: &str) -> Result<Takeover, String> {
         let (folder, config_dir) = self.target_of(id)?;
-        let taken = takeover::take_over(&folder, config_dir.as_deref());
+        let taken =
+            takeover::take_over(&folder, config_dir.as_deref()).map_err(|e| e.to_string())?;
         self.restart(id)?;
         Ok(taken)
     }
@@ -289,7 +290,7 @@ impl Manager {
     /// Lists what `force_start` would stop. Stops nothing.
     pub fn preview_force_start(&self, id: &str) -> Result<Takeover, String> {
         let (folder, config_dir) = self.target_of(id)?;
-        Ok(takeover::preview(&folder, config_dir.as_deref()))
+        takeover::preview(&folder, config_dir.as_deref()).map_err(|e| e.to_string())
     }
 
     /// Last 500 log lines, ANSI stripped, repeated blocks collapsed. Empty for an unknown id.

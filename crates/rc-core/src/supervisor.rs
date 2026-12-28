@@ -101,7 +101,14 @@ pub fn run(shared: Arc<Shared>, job: Job) {
                     return;
                 }
                 let taken =
-                    takeover::take_over(&job.cfg.folder, job.cfg.claude_config_dir.as_deref());
+                    takeover::take_over(&job.cfg.folder, job.cfg.claude_config_dir.as_deref())
+                        .unwrap_or_else(|e| {
+                            // Nothing was stopped: keep the budget, show the cause, retry after the backoff.
+                            budget.refund();
+                            eprintln!("rc-core: {}: {e}", job.cfg.folder.display());
+                            shared.live().status.last_error = Some(e.to_string());
+                            takeover::Takeover::default()
+                        });
                 if let Some(risk) = taken.respawn_risk {
                     eprintln!(
                         "rc-core: {} may respawn a stopped rc: {risk}",

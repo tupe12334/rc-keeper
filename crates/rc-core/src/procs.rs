@@ -101,8 +101,12 @@ pub fn terminate(victims: &[Victim], grace: Duration, still_same: impl Fn(&Victi
 
 #[cfg(not(unix))]
 pub fn terminate(victims: &[Victim], _grace: Duration, still_same: impl Fn(&Victim) -> bool) {
-    let Ok(mut sys) = System::new() else {
-        return;
+    let mut sys = match System::new() {
+        Ok(sys) => sys,
+        Err(e) => {
+            eprintln!("rc-core: cannot read the process table, nothing was stopped: {e}");
+            return;
+        }
     };
     sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
     for victim in victims {
